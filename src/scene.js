@@ -288,13 +288,13 @@ export function buildProps(world, scene, amount = 1) {
   const span = 2 * HALF - 60, fill = (HALF / 1536) ** 2, nBush = Math.round((dry ? 30000 : 46000) * amount * fill), nStone = Math.round((dry ? 34000 : 26000) * amount * fill);   // fill: the same density on a bigger map
   for (let n = 0; n < nBush; n++) {
     const x = (rnd() - 0.5) * span, z = (rnd() - 0.5) * span, v = at(x, z), keep = rnd(), size = rnd(), turn = rnd(), hue = rnd();
-    if (surf[v] !== 2 || roadDist[v] < 8.5 || normals[v * 3 + 1] < 0.8 || snowT[v] > 0.05 || world.inTown(x, z)) continue;
+    if (surf[v] !== 2 || roadDist[v] < 8.5 || normals[v * 3 + 1] < 0.8 || snowT[v] > 0.05 || world.inTown(x, z) || (world.keepClear && world.keepClear[v])) continue;
     if (noise(x / 90 + 7, z / 90 - 3) + noise(x / 23, z / 23 + 11) * 0.5 < 0.18 + keep * 0.35) continue;      // grows in patches
     bin('b', x, z).push({ x, z, y: world.sample(x, z, q), s: 0.55 + size * 0.95, r: turn * TAU, hue, nx: q.nx, nz: q.nz });
   }
   for (let n = 0; n < nStone; n++) {
     const x = (rnd() - 0.5) * span, z = (rnd() - 0.5) * span, v = at(x, z), keep = rnd(), size = rnd(), turn = rnd(), hue = rnd();
-    if (roadDist[v] < 6.5 || snowT[v] > 0.6 || (world.sea != null && heights[v] < world.waterAt(x, z) + 0.5) || world.inTown(x, z)) continue;
+    if (roadDist[v] < 6.5 || (world.keepClear && world.keepClear[v]) || snowT[v] > 0.6 || (world.sea != null && heights[v] < world.waterAt(x, z) + 0.5) || world.inTown(x, z)) continue;
     if (keep > 0.1 + rockT[v] * 0.9 + (roadDist[v] < 16 ? 0.25 : 0) + Math.max(0, noise(x / 60 - 9, z / 60 + 4)) * 0.5) continue;   // mostly on rocky ground and verges
     bin('s', x, z).push({ x, z, y: world.sample(x, z, q), s: 0.3 + size * size * 1.1, r: turn * TAU, hue, nx: q.nx, nz: q.nz });
   }

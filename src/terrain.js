@@ -270,15 +270,18 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     // Speedway Boulevard: off the pit lane into the infield, round, out under the pit lane and the track through the
     // tunnel, north to Trackside's main street, east through town and up the on-ramp onto the interstate
     const kt = kApex + 75, ft = fr(kt), fa = fr(kt + 24), Q = (u) => [ft.x + ft.lx * u, ft.z + ft.lz * u];
-    const DIP = 5.3, F0 = 34, F1 = -16, SL = 0.09;    // tunnel floor H0+0.3-DIP from u = 34 (inside the pit lane) to u = -16 (outside the wall)
-    const depth = (u) => u > F0 ? Math.max(0, DIP - (u - F0) * SL) : u < F1 ? Math.max(0, DIP - (F1 - u) * SL) : DIP;
+    // tunnel floor H0+0.3-DIP from u = 34 (inside the pit lane) to u = -16 (outside the wall); the ramps either side are
+    // two matched curves (no kink at the top or the bottom, so nothing throws the car), LI m long on the infield side, LO outside
+    const DIP = 5.3, F0 = 34, F1 = -16, LI = 78, LO = 100;
+    const ease = (e, L) => { const t = Math.min(1, Math.max(0, e / L)); return DIP * (1 - (t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t))); };
+    const depth = (u) => u > F0 ? ease(u - F0, LI) : u < F1 ? ease(F1 - u, LO) : DIP;
     const cps = [[fa.x + fa.lx * 25, fa.z + fa.lz * 25], [fa.x + fa.lx * 62, fa.z + fa.lz * 62], [fr(kt + 17).x + ft.lx * 108, fr(kt + 17).z + ft.lz * 108],
       Q(132).map((v, c) => v + [ft.tx, ft.tz][c] * 24), Q(118), Q(96), Q(60), Q(20), Q(-20), Q(-60), Q(-100), Q(-136),
       [ft.x + 70, SPW.zM], [ft.x + 360, SPW.zM], [ft.x + 700, SPW.zM], [ft.x + 1000, SPW.zM], [SPW.xI - 120, SPW.zM - 8], [SPW.xI - 20, SPW.zI + 22], [SPW.xI + 90, SPW.zI + 8], [SPW.xI + 170, SPW.zI + 7]];
     const ac = resample(catmull(cps, false, 40), false, 2), a3 = [];
     for (let i = 0; i < ac.n; i++) {
       const dx = ac.x[i] - ft.x, dz = ac.z[i] - ft.z, u = dx * ft.lx + dz * ft.lz, side = Math.abs(dx * ft.tx + dz * ft.tz);
-      a3.push([ac.x[i], ac.z[i], H0 + 0.3 - (side < 6 && u < 100 && u > -90 ? depth(u) : 0)]);
+      a3.push([ac.x[i], ac.z[i], H0 + 0.3 - (side < 6 && u < F0 + LI + 4 && u > F1 - LO - 4 ? depth(u) : 0)]);
     }
     const acc = lay(a3, { hw: 5, surf: SURF.ASPHALT, blend: 60, name: RG.access, access: true });
     // the interstate: three lanes each way, dead flat and dead straight for 20 miles, and the roundabout at the end
@@ -513,6 +516,15 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     if (wSum > 0) heights[v] = heights[v] * keep + (tSum / wSum) * (1 - keep);
   }
 
+  // The speedway apron: a level strip at track height inside the oval's inner edge, so the oval, the pit lane ends and
+  // the infield meet without a gutter between them (the tunnel cut below still goes through it)
+  if (SPEED) {
+    const oval = roads[0], top = SPW.H0 + 0.3;
+    for (let s = 0; s < oval.n; s++) for (let o = oval.hw - 1; o <= oval.hw + 9; o += 1) {
+      const x = oval.x[s] + oval.lx[s] * o, z = oval.z[s] + oval.lz[s] * o, v = Math.round((z + HALF) / CELL) * V + Math.round((x + HALF) / CELL);
+      if (heights[v] < top) heights[v] = top;
+    }
+  }
   // The speedway tunnel: cut the boulevard's trench down to its floor under the pit lane and the track (the bridge
   // finder below then leaves both standing on decks over it)
   if (SPEED) {
@@ -678,6 +690,23 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   }
 
   const world = { region: regionId, regionDef: RG, sea: SEA, heights, normals, surf, snowT, rockT, roadDist, roads, noise: noise2, seed, trees: [], treeHash: new Map(), places, frame, half: HALF, reach, reachN: RN, steepR };
+  // On the speedway, ground that trees, bushes and stones keep off: the oval and its apron and verges, and the wide
+  // roads (roadDist counts from a road's middle, which is not far enough on roads this wide)
+  if (SPEED) {
+    const clear = world.keepClear = new Uint8Array(V * V);
+    for (const road of roads) {
+      const cut = road.access;           // the boulevard: only where it runs down in the tunnel cut, and its banks
+      if (road.hw < 6 && !cut) continue;
+      const R = cut ? road.hw + 14 : road.hw + (road.track ? 14 : 4), K = Math.ceil(R / CELL);
+      for (let s = 0; s < road.n; s += 2) {
+        if (cut && road.h[s] > SPW.H0 + 0.25) continue;
+        const ci = Math.round((road.x[s] + HALF) / CELL), cj = Math.round((road.z[s] + HALF) / CELL);
+        if (ci < -K || ci > N + K || cj < -K || cj > N + K) continue;
+        for (let j = Math.max(0, cj - K); j <= Math.min(N, cj + K); j++) for (let i = Math.max(0, ci - K); i <= Math.min(N, ci + K); i++)
+          if (Math.hypot(i * CELL - HALF - road.x[s], j * CELL - HALF - road.z[s]) < R) clear[j * V + i] = 1;
+      }
+    }
+  }
 
   world.rivers = rivers;
   // the water level here: the sea, or a river's surface where it runs above the sea (null: a region without water)
@@ -828,7 +857,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
         const x = (rnd() - 0.5) * (span - 80), z = (rnd() - 0.5) * (span - 80);
         if (outside && Math.abs(x) < S0 / 2 - 40 && Math.abs(z) < S0 / 2 - 40) continue;
         const i = Math.round((x + HALF) / CELL), j = Math.round((z + HALF) / CELL), v = j * V + i;
-        if (surf[v] !== SURF.GRASS || roadDist[v] < 16 || normals[v * 3 + 1] < 0.86) continue;
+        if (surf[v] !== SURF.GRASS || roadDist[v] < 16 || normals[v * 3 + 1] < 0.86 || (world.keepClear && world.keepClear[v])) continue;
         const h = world.sample(x, z, q);
         if (h > treeline - rnd() * 50 || (SEA !== null && h < world.waterAt(x, z) + 4)) continue;
         if (noise2(x / 260 + 40, z / 260) < -0.25 + rnd() * 0.3) continue;

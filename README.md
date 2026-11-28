@@ -263,6 +263,12 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     per road in each bucket and uses the road whose blend `t` is smallest, so the Sundown Flats roundabout keeps its
     own flat surface instead of the interstate's edge ramp. Check with a roughness walk along each road (second
     difference of `world.sample` with the y hint, under 0.35 m).
+  - Build 39.1 (Michael: "Oval had bushes and the ramp leading to and exiting the oval had a bump/unlevel, bushes
+    coming through tunnel"): `world.keepClear` (speedway only) keeps trees, bushes and stones off the oval plus 14 m,
+    roads 6 m wide or more plus 4 m, and the tunnel cut plus 14 m (roadDist counts from a road's middle, too close on
+    wide roads). A level apron at track height fills hw-1 to hw+9 inside the oval, so the pit lane ends have no
+    gutter. The tunnel ramps are two matched curves (`ease`, 78 m on the infield side, 100 m outside) instead of a
+    straight 9% slope with sharp kinks at top and bottom.
 - Sound (build 11): `src/audio.js` makes the engine, tyres, wind, siren and effects; `src/music.js` adds each region's
   music (`STYLES`: tempo, four-chord loop, lead sound; the tune comes from `tuneFor(region)`, the same every time; drums
   join while racing or chased with cargo) and background sound (wind and birds, breeze, cicadas and a hawk, waves louder

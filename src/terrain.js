@@ -146,8 +146,19 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   const SPEED = RG.layout === 'speedway';
   const SPW = { H0: 40, C: [-450, -350], LX: 280, R: 210, HW: 11, zM: 44, zI: -26, xI: 1000, miles: 20 };
   SPW.xE = SPW.xI + SPW.miles * 1609.34;
+  // Build 40: the speedway sits in a hot desert valley instead (inspired by the big valleys of the American
+  // southwest): gently sloping gravel fans, a field of dunes to the north-east, a white salt pan to the south-west,
+  // and bare brown mountains rising along the west, north and south edges (the east edge stays flat for the corridor)
   const plains = (x, z) => {
-    const h = SPW.H0 + 9 * noise2(x / 1300 + 3, z / 1300 - 7) + 3.5 * noise2(x / 380 - 2, z / 380 + 5) + 0.7 * noise(x / 90, z / 90);
+    let h = SPW.H0 + 5 * noise2(x / 1300 + 3, z / 1300 - 7) + 2.5 * noise2(x / 380 - 2, z / 380 + 5) + 0.6 * noise(x / 90, z / 90);
+    const dunes = smooth((480 - Math.hypot(x - 900, z - 1250)) / 260);
+    h += dunes * 11 * Math.pow(0.5 + 0.5 * Math.sin((x * 0.55 + z * 0.84) / 46 + 2.4 * noise2(x / 260, z / 260)), 1.6);
+    h -= 2.5 * smooth((420 - Math.hypot(x + 1050, z + 880)) / 240);                                   // the salt pan lies low
+    const edge = Math.max(-x - 1950, Math.abs(z) - 1300) * smooth((HALF - 260 - x) / 500);           // how far into the mountains
+    if (edge > 0) {
+      const ridge = 1 - Math.abs(noise2(x / 300 + 11, z / 300 - 4)), ridge2 = 1 - Math.abs(noise2(x / 110 - 3, z / 110 + 9));
+      h += smooth(edge / 700) * (90 + 260 * ridge * ridge + 40 * ridge2) + 18 * smooth(edge / 160) * noise(x / 60, z / 60);
+    }
     const oval = Math.hypot((x - SPW.C[0]) / 1.35, z - SPW.C[1]);
     const flat = Math.max(smooth((950 - oval) / 260), smooth((x - (HALF - 700)) / 450), x > 150 ? smooth((280 - Math.abs(z - SPW.zI)) / 140) : 0,
       x > -500 && x < 1100 ? smooth((230 - Math.abs(z - SPW.zM)) / 120) : 0);
@@ -508,7 +519,11 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       const inner = road.hw + 6 + extra, a = 1 - smooth((d - inner) / (road.blend - inner));
       const wgt = a / (1 - a + (r === 0 || roads[r].outer ? 1e-5 : 1e-3));          // the ring road has the last word on its own bed
       // the bed sits well under the road ribbon, and only a small step below it beside the road
-      const si = st.idx[v], tilt = road.bank ? Math.max(-road.hw, Math.min(road.hw, (x - road.x[si]) * road.lx[si] + (z - road.z[si]) * road.lz[si])) * road.bank[si] : 0;
+      const si = st.idx[v];
+      let tilt = road.bank ? Math.max(-road.hw, Math.min(road.hw, (x - road.x[si]) * road.lx[si] + (z - road.z[si]) * road.lz[si])) * road.bank[si] : 0;
+      // under the low side of a banked track the bed stays level with the low edge for the last 4 m, so the 4 m
+      // ground grid, rising from there up the banking, never pokes through the track's inside edge
+      if (road.track && tilt < 0 && tilt < -(road.hw - 4) * Math.abs(road.bank[si])) tilt = -road.hw * Math.abs(road.bank[si]);
       wSum += wgt; tSum += wgt * (road.h[si] + tilt - (d < road.hw + 1 ? 0.3 : 0.14)); keep *= 1 - a;
       if (d < road.hw + 8) road.ref[v] = st.idx[v];
       const de = Math.max(0, d - extra); if (de < roadDist[v]) roadDist[v] = de;
@@ -520,7 +535,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   // the infield meet without a gutter between them (the tunnel cut below still goes through it)
   if (SPEED) {
     const oval = roads[0], top = SPW.H0 + 0.3;
-    for (let s = 0; s < oval.n; s++) for (let o = oval.hw - 1; o <= oval.hw + 9; o += 1) {
+    for (let s = 0; s < oval.n; s++) for (let o = oval.hw + 1; o <= oval.hw + 9; o += 1) {
       const x = oval.x[s] + oval.lx[s] * o, z = oval.z[s] + oval.lz[s] * o, v = Math.round((z + HALF) / CELL) * V + Math.round((x + HALF) / CELL);
       if (heights[v] < top) heights[v] = top;
     }
@@ -528,13 +543,14 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   // The speedway tunnel: cut the boulevard's trench down to its floor under the pit lane and the track (the bridge
   // finder below then leaves both standing on decks over it)
   if (SPEED) {
-    const acc = SP.acc, R = Math.ceil((acc.hw + 4) / CELL);
+    const acc = SP.acc, R = Math.ceil((acc.hw + 9) / CELL);
     for (let s = 0; s < acc.n; s++) {
       if (acc.h[s] > SPW.H0 + 0.25) continue;
       const ci = Math.round((acc.x[s] + HALF) / CELL), cj = Math.round((acc.z[s] + HALF) / CELL);
       for (let j = Math.max(0, cj - R); j <= Math.min(N, cj + R); j++) for (let i = Math.max(0, ci - R); i <= Math.min(N, ci + R); i++) {
         const v = j * V + i, d = Math.hypot(i * CELL - HALF - acc.x[s], j * CELL - HALF - acc.z[s]);
-        if (d < acc.hw + 1.5 && heights[v] > acc.h[s] - 0.3) heights[v] = acc.h[s] - 0.3;
+        // (out past the concrete walls by more than one grid cell, so no ground triangle reaches in over the road)
+        if (d < acc.hw + 7.5 && heights[v] > acc.h[s] - 0.3) heights[v] = acc.h[s] - 0.3;
       }
     }
   }
@@ -694,6 +710,13 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   // roads (roadDist counts from a road's middle, which is not far enough on roads this wide)
   if (SPEED) {
     const clear = world.keepClear = new Uint8Array(V * V);
+    // the infield (build 40): everything inside the oval's inside edge is kept grass, with no desert scrub on it
+    const ov = roads[0], poly = []; for (let i = 0; i < ov.n; i += 4) { const f = frame(ov, i); poly.push([f.x + f.lx * (ov.hw + 0.5), f.z + f.lz * (ov.hw + 0.5)]); }
+    let bx0 = 1e9, bx1 = -1e9, bz0 = 1e9, bz1 = -1e9; for (const [x, z] of poly) { bx0 = Math.min(bx0, x); bx1 = Math.max(bx1, x); bz0 = Math.min(bz0, z); bz1 = Math.max(bz1, z); }
+    world.inInfield = (x, z) => { if (x < bx0 || x > bx1 || z < bz0 || z > bz1) return false; let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, zi] = poly[i], [xj, zj] = poly[j]; if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c; } return c; };
+    const inf = world.infieldMask = new Uint8Array(V * V);
+    for (let j = Math.max(0, Math.floor((bz0 + HALF) / CELL)); j <= Math.min(N, Math.ceil((bz1 + HALF) / CELL)); j++) for (let i = Math.max(0, Math.floor((bx0 + HALF) / CELL)); i <= Math.min(N, Math.ceil((bx1 + HALF) / CELL)); i++)
+      if (world.inInfield(i * CELL - HALF, j * CELL - HALF)) { inf[j * V + i] = 1; clear[j * V + i] = 1; }
     for (const road of roads) {
       const cut = road.access;           // the boulevard: only where it runs down in the tunnel cut, and its banks
       if (road.hw < 6 && !cut) continue;
@@ -857,7 +880,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
         const x = (rnd() - 0.5) * (span - 80), z = (rnd() - 0.5) * (span - 80);
         if (outside && Math.abs(x) < S0 / 2 - 40 && Math.abs(z) < S0 / 2 - 40) continue;
         const i = Math.round((x + HALF) / CELL), j = Math.round((z + HALF) / CELL), v = j * V + i;
-        if (surf[v] !== SURF.GRASS || roadDist[v] < 16 || normals[v * 3 + 1] < 0.86 || (world.keepClear && world.keepClear[v])) continue;
+        if (surf[v] !== SURF.GRASS || roadDist[v] < 16 || normals[v * 3 + 1] < 0.86 || (world.keepClear && world.keepClear[v]) || world.saltAt(x, z) > 0.1) continue;
         const h = world.sample(x, z, q);
         if (h > treeline - rnd() * 50 || (SEA !== null && h < world.waterAt(x, z) + 4)) continue;
         if (noise2(x / 260 + 40, z / 260) < -0.25 + rnd() * 0.3) continue;
@@ -941,6 +964,8 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     }
   }
   world.solidBox = solidBox;
+  // the speedway's salt pan (0 to 1): white crust, nothing grows on it
+  world.saltAt = SPEED ? (x, z) => smooth((420 - Math.hypot(x + 1050, z + 880) + 50 * noise2(x / 90, z / 90)) / 110) : () => 0;
   // ---- towns: houses and shops along the ring road either side of each garage, on whatever ground is there (each
   // building stands on its own plinth, so the ground is not reshaped), plus street lamps and a sign at each end ----
   world.towns = [];
@@ -1004,9 +1029,21 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     for (let i = 0; i < oval.n; i++) for (const half of [0, 0.5]) {
       const f = frame(oval, i), g = half ? frame(oval, (i + 1) % oval.n) : f, x = (f.x + g.x) / 2, z = (f.z + g.z) / 2;
       const top = (oval.h[i] + (half ? oval.h[(i + 1) % oval.n] : oval.h[i])) / 2 - oval.hw * (oval.bank[i]);   // the outside edge
-      const t = world.addCollider(x - f.lx * (oval.hw + 0.9), z - f.lz * (oval.hw + 0.9), 0.8); t.y = top; t.lo = top - 3;
       if (!half) W.walls.push({ x: x - f.lx * (oval.hw + 0.5), z: z - f.lz * (oval.hw + 0.5), y: top, yaw: f.yaw });
     }
+    // The outside wall is one smooth face, not a row of round stops (those snagged a car sliding along the wall and
+    // spun it into it): world.wallSide tells the car where it is across the oval, and vehicle.js keeps its corners
+    // inside the wall's face (hw + WALL.in) or outside its back (hw + WALL.out). Solid from 3 m under the top edge up.
+    const ws = { lat: 0, lx: 0, lz: 0, top: 0, hw: oval.hw, in: oval.hw + 0.2, out: oval.hw + 0.8 };
+    world.wallSide = (x, z) => {
+      const gi = Math.round((x + HALF) / CELL), gj = Math.round((z + HALF) / CELL);
+      if (gi < 0 || gj < 0 || gi > N || gj > N) return null;
+      const s0 = oval.ref[gj * V + gi]; if (s0 < 0) return null;
+      const d = projectRoad(oval, s0, x, z); if (d > oval.hw + 4) return null;
+      const lx = proj.tz, lz = -proj.tx, lat = (x - proj.px) * lx + (z - proj.pz) * lz;
+      const a = proj.i, b = (a + 1) % oval.n, bk = oval.bank[a] + (oval.bank[b] - oval.bank[a]) * proj.t;
+      ws.lat = lat; ws.lx = lx; ws.lz = lz; ws.top = proj.h - oval.hw * bk; return ws;
+    };
     // pit wall: between the track's inside edge and the pit lane, where the lane runs at its full 25 m
     for (let k = SP.k0; k <= SP.k1; k++) {
       if (SP.pitO(k) < 24.3) continue;
@@ -1014,20 +1051,45 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       for (const half of [0, 0.5]) { const t = world.addCollider(x + f.tx * half * oval.ds, z + f.tz * half * oval.ds, 0.55); t.y = H + 0.3; t.lo = H - 2; }
       W.pitWall.push({ x, z, y: H + 0.3, yaw: f.yaw });
     }
-    // railings along the tunnel's open cuts, solid only up at ground level
-    const ft = SP.ft;
+    // The tunnel cut (build 40): concrete walls either side of the road from the floor up to ground level (faces at
+    // hw + 1.6), a concrete deck at ground level from each wall out over the cut's sides (where no track deck is
+    // overhead), and railings along the deck's outer edge, solid at ground level, so nobody drives into the cut
+    const ft = SP.ft; W.cut = [];
     for (let s = 0; s < acc.n; s++) {
       if (acc.h[s] > H + 0.25) continue;
-      const u = (acc.x[s] - ft.x) * ft.lx + (acc.z[s] - ft.z) * ft.lz;
-      if (u < 33 && u > -15 && !(u < 17.5 && u > 12.5)) continue;   // under the decks (and the gap between them, which keeps its own walls)
-      const f = frame(acc, s);
-      for (const sg of [1, -1]) { const x = f.x + f.lx * sg * (acc.hw + 2.6), z = f.z + f.lz * sg * (acc.hw + 2.6), y = world.ground(x, z); const t = world.addCollider(x, z, 0.6); t.y = y; t.lo = y - 1.4; if (s % 2 === 0) W.lips.push({ x, z, y, yaw: f.yaw }); }
+      const u = (acc.x[s] - ft.x) * ft.lx + (acc.z[s] - ft.z) * ft.lz, open = !(u < 33 && u > -15 && !(u < 17.5 && u > 12.5));   // not under the decks
+      const f = frame(acc, s), g = frame(acc, Math.min(acc.n - 1, s + 1));
+      W.cut.push({ s, x: f.x, z: f.z, lx: f.lx, lz: f.lz, floor: acc.h[s], open });
+      for (const sg of [1, -1]) {
+        for (const half of [0, 0.5]) {
+          const cx = f.x + (g.x - f.x) * half, cz = f.z + (g.z - f.z) * half;
+          const t = world.addCollider(cx + f.lx * sg * (acc.hw + 2.1), cz + f.lz * sg * (acc.hw + 2.1), 0.5); t.y = H + 0.35; t.lo = acc.h[s] - 1; t.hi = H - 0.3;   // only down in the cut: never the oval or the decks above
+        }
+        if (!open) continue;
+        const x = f.x + f.lx * sg * (acc.hw + 11.5), z = f.z + f.lz * sg * (acc.hw + 11.5), y = H + 0.3; const t = world.addCollider(x, z, 0.6); t.y = y; t.lo = y - 1.4; if (s % 2 === 0) W.lips.push({ x, z, y, yaw: f.yaw });
+      }
     }
     // grandstands on the berm outside the frontstretch (solid boxes), clear of the tunnel
     for (let k = 20; k < SP.kEnd - 10; k += 34) {
       const f = frame(oval, k); if (Math.abs(k - SP.kt) < 22) continue;
       const lat = oval.hw + 20, x = f.x - f.lx * lat, z = f.z - f.lz * lat, o = { x, z, yaw: Math.atan2(f.lx, f.lz), w: 60, d: 22, h: 16, y: world.ground(x, z) };
       W.grand.push(o); solidBox(o);
+    }
+    // The infield (build 40), laid out like a big speedway's: a paved paddock behind the pit lane with two rows of
+    // team garages, a media centre, a scoring pylon, victory lane, a motorhome lot in the east end, and the track's
+    // name mown into the grass. All solid except the paint.
+    {
+      const I = W.infield = { boxes: [], rvs: [], paddock: { x0: -748, x1: -348, z0: -240, z1: -176 }, logo: { x: -600, z: -395, w: 230, d: 48 } };
+      const box = (kind, x, z, w, d, h) => { const o = { kind, x, z, yaw: 0, w, d, h, y: H }; I.boxes.push(o); solidBox(o); return o; };
+      box('garages', -690, -213, 100, 16, 6); box('garages', -482, -213, 106, 16, 6);
+      box('media', -372, -214, 30, 22, 14); box('victory', -372, -250, 18, 14, 0.6); box('pylon', -440, -188, 3.6, 3.6, 32);
+      const far = (x, z) => { for (let i = 0; i < oval.n; i += 3) if ((oval.x[i] - x) ** 2 + (oval.z[i] - z) ** 2 < 34 * 34) return false; return true; };
+      for (let x = -228; x <= -40; x += 13) for (let z = -300; z >= -472; z -= 12) {
+        if ((z + 300) % 60 === 48) continue;                  // an aisle every few rows
+        if (!world.inInfield(x, z - 6) || !world.inInfield(x, z + 6) || !far(x, z)) continue;
+        I.rvs.push({ x, z, yaw: 0, hue: (((x * 7 + z * 3) % 5) + 5) % 5 });
+        for (const a of [-3, 3]) { const t = world.addCollider(x, z + a, 1.5); t.y = H; }
+      }
     }
     // Sundown Flats: a main street along the last half mile of the interstate and buildings round the roundabout
     const rnd = mulberry32(seed * 71 + 3), xE = SPW.xE, zI = SPW.zI, B = [], town = { name: RG.farTown, x: xE - 150, z: zI, road: 4, from: 0, to: 0, buildings: B, lamps: [], signs: [], far: true };

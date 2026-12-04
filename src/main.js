@@ -28,7 +28,7 @@ import { Duel, P_NAMES } from './duel.js';
 import { cleanBinds, defaultBinds, setBind, resetSet, keyFor, buttonFor, keysFor, STYLES } from './binds.js';
 import { DriftMeter, slideAngle, driftPay, trapPay, placeTraps, crossed, MPH, TRAP_MIN_MPH, NitroTank, NITRO } from './stunts.js';
 import { REGIONS, REGION_IDS } from './regions.js';
-import { DMG, knock, dent, breakLights, redent, damagedInput, repairCost } from './damage.js';
+import { DMG, knock, dent, breakLights, redent, damagedInput, repairCost, sides, addSides, sideNote } from './damage.js';
 
 const $ = (id) => document.getElementById(id);
 const STEP = 1 / 120;
@@ -151,7 +151,7 @@ function start(hot) {
   // every goal of the three main regions done: the hypercar goes in the garage and the speedway opens (build 38)
   function unlockBonus() {
     const s = S(); if (s.cars.hyper || !bonusOpen(s)) return false;
-    s.cars.hyper = { up: [0, 0, 0, 0], has: [0, 0, 0, 0], tune: stockTune('hyper'), paint: CARS.hyper.paint }; store.commit();
+    s.cars.hyper = { up: [0, 0, 0, 0, 0, 0], has: [0, 0, 0, 0, 0, 0], tune: stockTune('hyper'), paint: CARS.hyper.paint }; store.commit();
     goalNews.push(`Every map cleared! The ${CARS.hyper.base.name} is in your garage, and ${REGIONS.speedway.name} is open: Travel, in any garage`);
     return true;
   }
@@ -200,7 +200,7 @@ function start(hot) {
   if (S().tod !== 'day') setTime(S().tod);
   if (S().weather !== 'auto') { const f = fixedWeather(S().weather, world.region); if (f && f !== 'clear') { WX.now = WX.from = f; WX.cur = blendWeather(f, f, 1); applyAll(true); } }
   if (!(S().stats[world.region] || {}).v) { bump(S(), world.region, 'v'); store.commit(); }
-  const ground = buildTerrain(world, scene); buildSea(world, scene); buildRivers(world, scene); buildRoads(world, scene); buildBridges(world, scene); buildSpeedway(world, scene); townVis = buildTowns(world, scene); if (townVis) townVis.glow(night); const treeMeshes = buildTrees(world, scene, shadows), smallMeshes = buildProps(world, scene, coarse ? 0.7 : 1);
+  const ground = buildTerrain(world, scene); buildSea(world, scene); buildRivers(world, scene); buildRoads(world, scene); buildBridges(world, scene); const spw = buildSpeedway(world, scene), backdrop = spw && spw.userData.backdrop; townVis = buildTowns(world, scene); if (townVis) townVis.glow(night); const treeMeshes = buildTrees(world, scene, shadows), smallMeshes = buildProps(world, scene, coarse ? 0.7 : 1);
   buildSites(game.sites, scene); buildGarages(garages, scene); buildLines(world, scene, races);
   // ---- hidden finds: crates to pick up, an old car in a shed, and ramps (laid into the ground after the terrain is drawn) ----
   addRamps(world, finds.ramps); buildRamps(world, finds.ramps, scene, RAMP);
@@ -232,7 +232,7 @@ function start(hot) {
     }
     const b = finds.barn;
     if (!s.cars[b.car] && (car.pos.x - b.x) ** 2 + (car.pos.z - b.z) ** 2 < BARN_R * BARN_R) {
-      s.cars[b.car] = { up: [0, 0, 0, 0], has: [0, 0, 0, 0], tune: stockTune(b.car), paint: CARS[b.car].paint }; store.commit(); showBarnCar();
+      s.cars[b.car] = { up: [0, 0, 0, 0, 0, 0], has: [0, 0, 0, 0, 0, 0], tune: stockTune(b.car), paint: CARS[b.car].paint }; store.commit(); showBarnCar();
       toast(`Barn find! The ${CARS[b.car].base.name} is yours. It is waiting in your garage`, 5); audio.chime([523, 659, 784, 1047, 1319]);
     }
   }
@@ -472,7 +472,7 @@ function start(hot) {
     { // repairs: every damaged car you own is put right, for a fee (or what cash you have, if that is less)
       const s = S(), hurt = Object.keys(s.cars).filter((id) => s.cars[id].dmg > 0.02);
       if (hurt.length) { const cost = hurt.reduce((a, id) => a + repairCost(s.cars[id].dmg), 0), pay = Math.min(cost, s.cash);
-        s.cash -= pay; for (const id of Object.keys(s.cars)) s.cars[id].dmg = 0; store.commit(); if (shownId) dress(shownId);
+        s.cash -= pay; for (const id of Object.keys(s.cars)) { s.cars[id].dmg = 0; delete s.cars[id].dz; } store.commit(); if (shownId) dress(shownId);
         toast(pay < cost ? `Repaired. It came to ${money(cost)}; the garage took the ${money(pay)} you had` : `Repairs: ${money(cost)}`, 3); } }
     car.place(g.x, g.z, g.yaw); camSnap = true; swing = 0.7; swingDir = 1; swingHold = 0;
     ui.openGarage(g); setMenu(); layoutGarage();
@@ -666,7 +666,7 @@ function start(hot) {
       const place = note.place = cupPlace(c); note.prize = purse(place, c.lv); s.cash += note.prize;
       if (!s.cups[world.region] || place < s.cups[world.region]) s.cups[world.region] = place;
       s.cup = null;
-      if (place === 1 && !s.cars[CUP_CAR] && REGION_IDS.every((r) => s.cups[r] === 1)) { s.cars[CUP_CAR] = { up: [0, 0, 0, 0], has: [0, 0, 0, 0], tune: stockTune(CUP_CAR), paint: CARS[CUP_CAR].paint }; note.car = CARS[CUP_CAR].base.name; }
+      if (place === 1 && !s.cars[CUP_CAR] && REGION_IDS.every((r) => s.cups[r] === 1)) { s.cars[CUP_CAR] = { up: [0, 0, 0, 0, 0, 0], has: [0, 0, 0, 0, 0, 0], tune: stockTune(CUP_CAR), paint: CARS[CUP_CAR].paint }; note.car = CARS[CUP_CAR].base.name; }
     }
     raceNote.cup = note;
   }
@@ -964,7 +964,9 @@ function start(hot) {
   function applyQuality() {
     renderer.setPixelRatio(Math.min(baseRatio, [2, 1.5, 1.25, 1, 0.75][quality])); resize();
     sun.castShadow = shadows && quality < 2;
-    for (const m of treeMeshes) m.count = quality >= 3 ? Math.ceil(m.userData.full / 2) : m.userData.full;
+    // every tree stays drawn at every level (each one is solid, so a hidden one was an invisible wall); the low
+    // levels draw fewer tree blocks instead, see treeFar
+    for (const m of treeMeshes) m.count = m.userData.full;
   }
   applyQuality();
   function watchPerf(now) {
@@ -990,13 +992,14 @@ function start(hot) {
   function crash(v) {
     const s = S(), own = s.cars[s.car];
     if (!s.damage || s.kid || duel || !own || !vis || (mode !== 'roam' && mode !== 'race') || (race && race.def.school)) return;
-    const add = knock(v); if (!add) return;
+    const add = knock(v, car.spec.tough ?? 1); if (!add) return;
     const was = own.dmg || 0; own.dmg = Math.min(1, Math.round((was + add) * 100) / 100);
     vis.car.updateMatrixWorld(true); hitPt.set(car.hitX ?? car.pos.x, car.hitY ?? car.pos.y, car.hitZ ?? car.pos.z); vis.body.worldToLocal(hitPt);
     const B = car.spec.box; hitPt.x = Math.max(-B.x, Math.min(B.x, hitPt.x)); hitPt.z = Math.max(-B.z, Math.min(B.z, hitPt.z)); hitPt.y = Math.max(B.y0 + 0.15, Math.min(B.y1 - 0.1, hitPt.y));
+    const zs = addSides(own, add, sides(hitPt.x, hitPt.z, B));
     dent(vis, hitPt.x, hitPt.y, hitPt.z, Math.min(DMG.maxDepth, 0.03 + add * 0.3));
     if (own.dmg > DMG.lights && (hitPt.z > B.z * 0.5 || own.dmg > 0.7)) breakLights(vis);
-    if (Math.floor(own.dmg * 4) > Math.floor(was * 4)) toast(`Damage ${Math.round(own.dmg * 100)}%${own.dmg >= 0.5 ? ': the car is down on power. A garage can fix it' : ''}`, 2.4);
+    if (Math.floor(own.dmg * 4) > Math.floor(was * 4)) toast(`Damage ${Math.round(own.dmg * 100)}%: ${sideNote(zs)}${own.dmg >= 0.5 ? '. A garage can fix it' : ''}`, 2.6);
     store.commit();
   }
   function zoneCheck(dt) {
@@ -1033,12 +1036,14 @@ function start(hot) {
     if (shownAt.size > 24) for (const v of [...shownAt.keys()]) if (!movers().includes(v)) shownAt.delete(v);
   }
 
+  let clockT = 0;   // game seconds, for damage misfires
+  let smokeAcc = 0;
   function simulate(dt, inp) {
-    trueAgain();
+    trueAgain(); clockT += dt;
     if (paused || mode === 'title' || mode === 'offer') return;
     if (S().kid && (mode === 'roam' || mode === 'race')) inp = kidInput(car, inp, kidOut);
     else if (S().cruise && (mode === 'roam' || mode === 'race')) inp = cruiseInput(inp);
-    if (S().damage && !S().kid && (mode === 'roam' || (mode === 'race' && race && !race.def.school))) { const own = S().cars[S().car]; if (own && own.dmg) inp = damagedInput(inp, own.dmg, car.speed); }
+    if (S().damage && !S().kid && (mode === 'roam' || (mode === 'race' && race && !race.def.school))) { const own = S().cars[S().car]; if (own && own.dmg) inp = damagedInput(inp, own, car.speed, clockT); }
     acc += dt; thumpT -= dt; if (mode !== 'roam') nitro.on = false;
     const two = mode === 'duel' || mode === 'duelres' ? input.poll2() : null;
     while (acc >= STEP) {
@@ -1164,13 +1169,20 @@ function start(hot) {
       const c = lastGate ? 0xf3efe4 : 0x62dcea; b.userData.beam.material.color.setHex(c); b.userData.ring.material.color.setHex(c); b.userData.beam.material.opacity = i ? 0.2 : pulse + 0.1;
     });
     // dust
+    if (live && S().damage && !S().kid) {   // a badly damaged car smokes from under the bonnet (build 40)
+      const own = S().cars[S().car], d = own ? own.dmg || 0 : 0;
+      if (d > 0.45) { smokeAcc += dt * (d - 0.35) * 14; while (smokeAcc > 1) { smokeAcc -= 1; const s2 = spawn(), u = s2.userData, B = car.spec.box; s2.position.copy(car.pos).addScaledVector(car.fwd, B.z * 0.7).addScaledVector(car.up, B.y1 * 0.8);
+        s2.material.color.setHex(d > 0.75 ? 0x3a3a3c : 0x8a8a8c); u.life = u.max = 1.1 + Math.random() * 0.8; u.size = 0.7; u.vy = 1.2 + Math.random(); u.vx = car.vel.x * 0.3; u.vz = car.vel.z * 0.3; u.alpha = 0.5; s2.visible = true; } }
+    }
     if (live) { trail(car, dt, 40); if (mode === 'race') for (const r of race.rivals) trail(r.car, dt, 16); if (duo) trail(car2, dt, 40); }
     for (const d of dust) { if (!d.visible) continue; const u = d.userData; if (!paused) u.life -= dt; if (u.life <= 0) { d.visible = false; continue; } const t = 1 - u.life / u.max; if (!paused) { u.vy -= (u.g || 0) * dt; d.position.x += (u.vx || 0) * dt; d.position.y += u.vy * dt; d.position.z += (u.vz || 0) * dt;
       if (u.kind === 'mud' && u.vy < 0) { const gy = world.sample(d.position.x, d.position.z) + 0.12; if (d.position.y < gy) { d.position.y = gy; u.vx = u.vz = u.vy = 0; u.g = 0; } } }   /* mud lands and stays on the ground */ const sc = (0.8 + t * (u.grow ?? 4.5)) * u.size; d.scale.set(sc, sc, 1); d.material.opacity = (u.alpha ?? 0.42) * (u.kind === 'mud' ? 1 - t * t : 1 - t) * Math.min(1, t * (u.kind === 'mud' ? 30 : 8)); }
 
     updateCamera(dt);
     ground.userData.lod(camera.position);
-    for (const m of treeMeshes) m.visible = camera.position.distanceTo(m.boundingSphere.center) < m.boundingSphere.radius + 2600;   // tree blocks out past the haze are skipped
+    if (backdrop) backdrop.position.set(camera.position.x, 0, camera.position.z);
+    const treeFar = quality >= 3 ? 1100 : 2600;
+    for (const m of treeMeshes) m.visible = camera.position.distanceTo(m.boundingSphere.center) < m.boundingSphere.radius + treeFar;   // tree blocks out past the haze are skipped
     for (const m of smallMeshes) m.visible = quality < 4 && camera.position.distanceTo(m.boundingSphere.center) < m.boundingSphere.radius + SMALL_FAR;   // bushes and stones: nearby blocks only
     // light columns: each one fades out as the camera comes close, so the picture is never tinted by standing in or beside one
     const lit = (b, on, r, at) => {

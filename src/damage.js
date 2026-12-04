@@ -1,14 +1,36 @@
 // Crash damage (build 39; menu switch saved as `damage`, on by default; never in kid mode or for the second player).
-// A hard knock dents the body where it landed, a bad one at the front breaks the headlights, and the car loses some
-// pull and drifts a little to one side as damage builds up. Garages repair it for a fee. The amount (0..1) is kept
-// per car in the save (cars[id].dmg); dents are redrawn from it when the model is built again.
+// A hard knock dents the body where it landed, a bad one at the front breaks the headlights. Garages repair it for a
+// fee. The amount (0..1) is kept per car in the save (cars[id].dmg); dents are redrawn from it when the model is built.
+// Build 40: damage is also kept by side (cars[id].dz: front, back, left, right), and each side hurts differently: a
+// bent front makes the steering heavy and costs top speed, a bent back costs power, a bent side pulls the car toward
+// that side, and a wreck misfires and smokes. How hard a knock lands depends on the car (trucks are tough, the
+// hypercar fragile) and on its Body upgrade (spec.tough, see cars.js).
 import * as THREE from 'three';
 
 export const DMG = { min: 7, per: 1 / 45, depth: 0.012, maxDepth: 0.15, radius: 0.8, lights: 0.4, power: 0.18, pull: 0.06, cost: 1800 };
 export const repairCost = (dmg) => Math.max(50, Math.round(dmg * DMG.cost / 50) * 50);
 
 // how much a knock (closing speed, m/s) adds
-export const knock = (impact) => Math.max(0, Math.min(0.5, (impact - DMG.min) * DMG.per));
+export const knock = (impact, tough = 1) => Math.max(0, Math.min(0.5, (impact - DMG.min * Math.sqrt(tough)) * DMG.per / tough));
+
+// which side a knock landed on (the hit point in the car's own frame: +x left, +z front; box: the body's half sizes),
+// as shares that add up to one
+export function sides(hx, hz, box) {
+  const fx = Math.abs(hx) / box.x, fz = Math.abs(hz) / box.z, w = { f: 0, b: 0, l: 0, r: 0 };
+  const along = fz * fz, across = fx * fx, sum = along + across || 1;
+  w[hz >= 0 ? 'f' : 'b'] = along / sum; w[hx >= 0 ? 'l' : 'r'] = across / sum; return w;
+}
+// add a knock's share to each side (a side's damage runs past the total, since a knock is concentrated on it)
+export function addSides(own, add, w) {
+  const z = own.dz || (own.dz = { f: 0, b: 0, l: 0, r: 0 });
+  for (const k of ['f', 'b', 'l', 'r']) z[k] = Math.min(1, Math.round((z[k] + add * w[k] * 2) * 100) / 100);
+  return z;
+}
+// what the worst side means for the driver, for the message after a knock
+export function sideNote(z) {
+  const k = ['f', 'b', 'l', 'r'].reduce((a, b) => (z[b] > z[a] ? b : a), 'f');
+  return { f: 'front damage: heavier steering and less top speed', b: 'rear damage: down on power', l: 'left side damage: the car pulls left', r: 'right side damage: the car pulls right' }[k];
+}
 
 // push the body's vertices near a point (in the car's own frame) in toward the middle of the car
 export function dent(vis, lx, ly, lz, depth) {
@@ -46,9 +68,13 @@ export function redent(vis, dmg, box) {
   if (dmg > DMG.lights) breakLights(vis);
 }
 
-// what the driver's input becomes in a damaged car: less pull, and a slight drift to one side once it is moving
-export function damagedInput(inp, dmg, speed) {
-  if (!(dmg > 0.02)) return inp;
-  const steer = Math.max(-1, Math.min(1, inp.steer + DMG.pull * dmg * Math.min(1, speed / 12)));
-  return { ...inp, throttle: inp.throttle * (1 - DMG.power * dmg), steer };
+// what the driver's input becomes in a damaged car (own: the saved car, with dmg and dz; t: game time, for misfires)
+export function damagedInput(inp, own, speed, t = 0) {
+  const dmg = own.dmg || 0; if (!(dmg > 0.02)) return inp;
+  const z = own.dz || { f: dmg * 0.5, b: dmg * 0.5, l: 0, r: 0 }, moving = Math.min(1, speed / 12);
+  let steer = inp.steer * (1 - 0.3 * z.f) + DMG.pull * 1.6 * (z.l - z.r) * moving;          // + steers left
+  let throttle = inp.throttle * (1 - DMG.power * (0.35 * dmg + 0.9 * z.b)) * (1 - 0.35 * z.f * Math.min(1, speed / 45));
+  if (dmg > 0.6 && Math.sin(t * 23) + Math.sin(t * 37.3) > 2.6 - dmg * 1.5) throttle *= 0.25;   // a wreck misfires
+  steer = Math.max(-1, Math.min(1, steer));
+  return { ...inp, throttle, steer };
 }

@@ -269,6 +269,19 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     wide roads). A level apron at track height fills hw-1 to hw+9 inside the oval, so the pit lane ends have no
     gutter. The tunnel ramps are two matched curves (`ease`, 78 m on the infield side, 100 m outside) instead of a
     straight 9% slope with sharp kinks at top and bottom.
+  - Build 40 (Michael 2026-12-04, long list): the oval's outside wall is no longer a row of round colliders (they
+    snagged cars on the east curve); `world.wallSide(x, z)` gives the wall's lateral offset and `vehicle.js` pushes the
+    car's corners back along the track's side direction and scrubs a little speed. Trees hidden at low quality stayed
+    solid (the "invisible barriers"); every tree is now drawn, low quality only limits the draw distance. The terrain
+    under the low side of the banking follows the track bed, and the tunnel cut is wider with concrete walls and lips.
+    Infield (`W.infield`): striped grass, apron ribbon, garages, media centre, victory lane, scoring pylon, motorhome lot
+    with colliders, checkered start line, light towers and a painted logo. The speedway ground is now `valley`
+    (Death Valley style: dunes, a salt pan `world.saltAt`, banded mountains, cactus, dust storms, a far mountain
+    backdrop). Upgrades have six tracks (engine, tires, suspension, weight, aero, body): aero cuts drag and adds
+    downforce, body raises toughness (`TOUGH` per car, `toughness(id, up)`), `UP_EFFECT.hyper` lets the Zenith 300 reach
+    about 508 mph maxed (305 stock). Damage is tracked per side (`dz` f/b/l/r from the hit point): left or right damage
+    pulls that way, front damage cuts power at speed, heavy damage misfires and smokes. Terrain shader: macro colour
+    patches, rock streaks on steep ground and a grain bump on every map. Saves hold six-entry `up`/`has` arrays.
 - Sound (build 11): `src/audio.js` makes the engine, tyres, wind, siren and effects; `src/music.js` adds each region's
   music (`STYLES`: tempo, four-chord loop, lead sound; the tune comes from `tuneFor(region)`, the same every time; drums
   join while racing or chased with cargo) and background sound (wind and birds, breeze, cicadas and a hawk, waves louder

@@ -12,7 +12,7 @@ const KEY = 'highline.save';
 const num = (v, a, b, d) => (typeof v === 'number' && isFinite(v) ? Math.max(a, Math.min(b, v)) : d);
 
 export function freshSave() {
-  return { v: 1, cash: 0, runs: 0, car: 'hatch', cars: { hatch: { up: [0, 0, 0, 0], has: [0, 0, 0, 0], tune: stockTune('hatch'), paint: CARS.hatch.paint } },
+  return { v: 1, cash: 0, runs: 0, car: 'hatch', cars: { hatch: { up: [0, 0, 0, 0, 0, 0], has: [0, 0, 0, 0, 0, 0], tune: stockTune('hatch'), paint: CARS.hatch.paint } },
     best: {}, rank: {}, level: 1, units: 'imperial', muted: false, music: true, ghost: true, tod: 'day', weather: 'auto', at: 0, region: 'mountain', kid: false, tilt: false, buzz: true, traffic: true, cruise: false, bonus: false, extras: true, easyOval: true, damage: true, nitro: false, tips: [], tipsOn: true, binds: null, daily: cleanDaily(null), stats: {}, done: [], cup: null, cups: {}, savedAt: 0 };
 }
 
@@ -25,8 +25,9 @@ export function cleanSave(raw) {
     const c = raw.cars[id]; if (!c || typeof c !== 'object') continue;
     const tune = stockTune(id);
     for (const t of TUNING) tune[t.key] = num(c.tune && c.tune[t.key], t.min, t.max, tune[t.key]);
-    const up = [0, 1, 2, 3].map((k) => Math.round(num(Array.isArray(c.up) ? c.up[k] : 0, 0, 3, 0)));
-    s.cars[id] = { dmg: Math.round(num(c.dmg, 0, 1, 0) * 100) / 100, up, has: up.map((v, k) => Math.max(v, Math.round(num(Array.isArray(c.has) ? c.has[k] : 0, 0, 3, 0)))), tune, paint: Math.round(num(c.paint, 0, PAINTS.length - 1, CARS[id].paint)) };
+    const up = [0, 1, 2, 3, 4, 5].map((k) => Math.round(num(Array.isArray(c.up) ? c.up[k] : 0, 0, 3, 0)));
+    const dz = c.dz && typeof c.dz === 'object' ? { f: num(c.dz.f, 0, 1, 0), b: num(c.dz.b, 0, 1, 0), l: num(c.dz.l, 0, 1, 0), r: num(c.dz.r, 0, 1, 0) } : null;   // damage by side (build 40)
+    s.cars[id] = { dmg: Math.round(num(c.dmg, 0, 1, 0) * 100) / 100, ...(dz ? { dz } : {}), up, has: up.map((v, k) => Math.max(v, Math.round(num(Array.isArray(c.has) ? c.has[k] : 0, 0, 3, 0)))), tune, paint: Math.round(num(c.paint, 0, PAINTS.length - 1, CARS[id].paint)) };
   }
   s.car = typeof raw.car === 'string' && Object.hasOwn(s.cars, raw.car) ? raw.car : 'hatch';
   for (const k of ['best', 'rank']) if (raw[k] && typeof raw[k] === 'object') {

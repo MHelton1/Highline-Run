@@ -300,6 +300,31 @@ export class Vehicle {
         }
       }
     }
+    // ---- the speedway's outside wall: one smooth face (see world.wallSide) ----
+    const WS = world.wallSide && world.wallSide(this.pos.x, this.pos.z);
+    if (WS && WS.lat < -WS.hw + 3 && this.pos.y > WS.top - 3 && this.pos.y < WS.top + 3) {
+      const B = s.box; let fx = fwd.x, fz = fwd.z; const fl = Math.hypot(fx, fz) || 1; fx /= fl; fz /= fl;
+      const lx = fz, lz = -fx, inside = -WS.lat < (WS.in + WS.out) / 2;
+      // the corner furthest past the face (inside the track) or furthest back over it (outside)
+      let worst = 0, wx = 0, wz = 0;
+      for (const a of [-B.z, B.z]) for (const c of [-B.x, B.x]) {
+        const ox = fx * a + lx * c, oz = fz * a + lz * c, l = -(WS.lat + ox * WS.lx + oz * WS.lz);   // distance out from the middle line
+        const e = inside ? l - WS.in : WS.out - l;
+        if (e > worst) { worst = e; wx = ox; wz = oz; }
+      }
+      if (worst > 0) {
+        const sg = inside ? 1 : -1, nx = WS.lx * sg, nz = WS.lz * sg;
+        this.pos.x += nx * worst; this.pos.z += nz * worst;
+        const vn = this.vel.x * nx + this.vel.z * nz;
+        if (vn < 0) {
+          // glance off: lose most of the speed into the wall, a little along it, and turn toward the wall's line
+          this.vel.x -= nx * vn * 1.3; this.vel.z -= nz * vn * 1.3;
+          const scrub = Math.max(0.9, 1 - -vn * 0.006); this.vel.x *= scrub; this.vel.z *= scrub;
+          this.angVel.y *= 0.85;
+          if (-vn > this.impact) { this.impact = -vn; this.hitX = this.pos.x + wx; this.hitY = this.pos.y + 0.4; this.hitZ = this.pos.z + wz; }
+        }
+      }
+    }
   }
 }
 

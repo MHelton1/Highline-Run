@@ -30,21 +30,21 @@ export function createUI(g) {
   // ---------- garage ----------
   const cache = new Map();
   function numbers(id) {       // measured on a test strip, so the bars always tell the truth about the car as built
-    const own = S().cars[id], up = own ? own.up : [0, 0, 0, 0], tune = own ? own.tune : stockTune(id), key = id + up.join('') + TUNING.map((t) => tune[t.key]).join(',');
+    const own = S().cars[id], up = own ? own.up : [0, 0, 0, 0, 0, 0], tune = own ? own.tune : stockTune(id), key = id + up.join('') + TUNING.map((t) => tune[t.key]).join(',');
     let v = cache.get(key);
-    if (!v) { const spec = buildSpec(id, up, tune), m = measure(spec, 45); v = { m, bars: rate(spec, m), mass: spec.mass, pr: ratingFrom(spec, m) }; cache.set(key, v); if (cache.size > 80) cache.delete(cache.keys().next().value); }
+    if (!v) { const spec = buildSpec(id, up, tune), m = measure(spec, 120); v = { m, bars: rate(spec, m), mass: spec.mass, pr: ratingFrom(spec, m), tough: spec.tough ?? 1 }; cache.set(key, v); if (cache.size > 80) cache.delete(cache.keys().next().value); }
     return v;
   }
   function drawStats(id) {
     const n = numbers(id), metric = g.metric(), top = n.m.top * (metric ? 3.6 : 2.23694);
     const row = (name, f, val) => [el('dt', null, name), el('dd', { class: 'bar' }, el('i', { style: `transform:scaleX(${f.toFixed(3)})` })), el('dd', { class: 'val' }, val)];
-    $('g-stats').replaceChildren(...row('Rating', (n.pr - 100) / 899, classText(n.pr)), ...row('Top speed', n.bars.speed, Math.round(top) + (metric ? ' km/h' : ' mph')), ...row('0–60 mph', n.bars.accel, n.m.t60.toFixed(1) + ' s'), ...row('Grip', n.bars.grip, ''), ...row('Off-road', n.bars.offroad, ''));
+    $('g-stats').replaceChildren(...row('Rating', (n.pr - 100) / 899, classText(n.pr)), ...row('Top speed', n.bars.speed, Math.round(top) + (metric ? ' km/h' : ' mph')), ...row('0–60 mph', n.bars.accel, n.m.t60.toFixed(1) + ' s'), ...row('Grip', n.bars.grip, ''), ...row('Off-road', n.bars.offroad, ''), ...row('Toughness', Math.min(1, n.tough / 2.2), n.tough < 0.75 ? 'Fragile' : n.tough < 0.95 ? 'Light' : n.tough < 1.2 ? 'Average' : n.tough < 1.6 ? 'Strong' : 'Very strong'));
     $('g-sub').textContent = CARS[id].drive + ' · ' + (metric ? Math.round(n.mass).toLocaleString('en-US') + ' kg' : (Math.round(n.mass * 2.20462 / 10) * 10).toLocaleString('en-US') + ' lb');
   }
   const buyCar = (id) => {
     const s = S(), c = CARS[id];
     if (s.cash < c.price) return g.audio.deny();
-    s.cash -= c.price; s.cars[id] = { up: [0, 0, 0, 0], has: [0, 0, 0, 0], tune: stockTune(id), paint: c.paint }; s.car = id; g.store.commit(); g.audio.buy(); g.showCar(id, true); draw();
+    s.cash -= c.price; s.cars[id] = { up: [0, 0, 0, 0, 0, 0], has: [0, 0, 0, 0, 0, 0], tune: stockTune(id), paint: c.paint }; s.car = id; g.store.commit(); g.audio.buy(); g.showCar(id, true); draw();
   };
   const driveCar = (id) => { S().car = id; g.store.commit(); g.audio.click(); g.showCar(id, true); draw(); };
   // parts you have bought stay yours: take a stage off to fit a lower class, and refit it later for nothing (build 39)

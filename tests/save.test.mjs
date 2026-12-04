@@ -27,8 +27,8 @@ function fakeAccount({ doc = null, uid = 'u_test', fail = [] } = {}) {
 {
   const s = cleanSave({ cash: -50, runs: 'lots', car: 'tank', cars: { hatch: { up: [9, -1, 2.4, 'x'], tune: { gear: 5, tc: -3 }, paint: 99 }, tank: { up: [3, 3, 3, 3] }, coupe: { up: [1, 0, 0, 0] } }, best: { ring: 181.2, 'bad key!': 3, dash: -4 }, rank: { ring: 1 }, units: 'metric', savedAt: 12 });
   assert.equal(s.cash, 0); assert.equal(s.runs, 0); assert.equal(s.car, 'hatch');
-  assert.deepEqual(s.cars.hatch.up, [3, 0, 2, 0]); assert.equal(s.cars.hatch.tune.gear, 1); assert.equal(s.cars.hatch.tune.tc, 0); assert.equal(s.cars.hatch.paint, 9);
-  assert.ok(!('tank' in s.cars)); assert.deepEqual(s.cars.coupe.up, [1, 0, 0, 0]);
+  assert.deepEqual(s.cars.hatch.up, [3, 0, 2, 0, 0, 0]); assert.equal(s.cars.hatch.tune.gear, 1); assert.equal(s.cars.hatch.tune.tc, 0); assert.equal(s.cars.hatch.paint, 9);
+  assert.ok(!('tank' in s.cars)); assert.deepEqual(s.cars.coupe.up, [1, 0, 0, 0, 0, 0]);
   assert.deepEqual(s.best, { ring: 181.2 }); assert.deepEqual(s.rank, { ring: 1 }); assert.equal(s.units, 'metric');
   assert.deepEqual(cleanSave(null), freshSave()); assert.deepEqual(cleanSave('junk'), freshSave());
   assert.equal(cleanSave({ car: '__proto__' }).car, 'hatch');

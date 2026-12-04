@@ -35,18 +35,28 @@ function grainTexture() {
 
 // weather on the ground: how white the open ground is under fresh snow (set by the weather each frame)
 export const GROUND_FX = { snow: { value: 0 } };
+// the speedway's desert valley (build 40): pale gravel and sand, dark varnished fans higher up, brown and purple-grey rock
+const VALLEY = [[0.76, 0.66, 0.50], [0.84, 0.75, 0.59], [0.55, 0.43, 0.33], [0.47, 0.37, 0.32], [0.62, 0.50, 0.43], [0.93, 0.95, 0.98], [0.66, 0.59, 0.48], 70];
 const PRAIRIE = [[0.42, 0.45, 0.21], [0.58, 0.54, 0.30], [0.52, 0.47, 0.30], [0.50, 0.44, 0.36], [0.62, 0.56, 0.47], [0.93, 0.95, 0.98], [0.52, 0.46, 0.38], 400];
 export function buildTerrain(world, scene) {
   const { heights, normals, snowT, rockT, roadDist, noise } = world;
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), grain = grainTexture();   // (both sides, for the skirts)
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.grain = { value: grain }; sh.uniforms.snowAmt = GROUND_FX.snow;
-    sh.vertexShader = 'attribute vec2 gpos;\nvarying vec2 vGround;\nvarying float vUpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGround = gpos; vUpN = objectNormal.y;');
-    sh.fragmentShader = 'uniform sampler2D grain;\nuniform float snowAmt;\nvarying vec2 vGround;\nvarying float vUpN;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+    // build 40: also the world height (rock strata), and a small bump from the grain so the ground catches the sun
+    sh.vertexShader = 'attribute vec2 gpos;\nvarying vec2 vGround;\nvarying float vUpN;\nvarying float vWY;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  vGround = gpos; vUpN = objectNormal.y; vWY = position.y;');
+    sh.fragmentShader = 'uniform sampler2D grain;\nuniform float snowAmt;\nvarying vec2 vGround;\nvarying float vUpN;\nvarying float vWY;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+  float steep = 1.0 - smoothstep(0.62, 0.9, vUpN);
   { vec3 gA = texture2D(grain, vGround * ${(75 / 256).toFixed(6)}).rgb, gB = texture2D(grain, vGround.yx * ${(8 / 256).toFixed(6)}).rgb;
+    vec3 gC = texture2D(grain, vGround * ${(1 / 256).toFixed(6)} + 0.37).rgb, gD = texture2D(grain, vec2(vGround.x + vGround.y, vWY * 2.4) * ${(3 / 256).toFixed(6)}).rgb;
     float clean = smoothstep(0.42, 0.8, dot(diffuseColor.rgb, vec3(0.3333)));          // snow keeps its own colour
     diffuseColor.rgb *= mix(gA * gB * 1.6, vec3(1.0), clean * 0.75);
-    if (snowAmt > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93) * (0.9 + 0.2 * gA.r), snowAmt * smoothstep(0.55, 0.85, vUpN)); }`);
+    diffuseColor.rgb *= 0.86 + 0.28 * gC.g;                                               // broad light and dark patches
+    diffuseColor.rgb *= mix(1.0, 0.72 + 0.5 * gD.r, steep * (1.0 - clean));               // streaks and layers down rock faces
+    if (snowAmt > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.89, 0.93) * (0.9 + 0.2 * gA.r), snowAmt * smoothstep(0.55, 0.85, vUpN)); }`).replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+  { vec2 q = vGround * ${(20 / 256).toFixed(6)}; float e = 1.0 / 256.0, h0 = texture2D(grain, q).g, hx = texture2D(grain, q + vec2(e, 0.0)).g, hz = texture2D(grain, q + vec2(0.0, e)).g;
+    float k = 0.55 + 1.6 * steep;
+    normal = normalize(normal + (viewMatrix * vec4((h0 - hx) * k, 0.0, (h0 - hz) * k, 0.0)).xyz); }`);
   };
   const CH = 64, per = CH + 1, group = new THREE.Group();
   // where each point sits inside its own block of ground, in metres: the same for every block, and the grain's two
@@ -71,9 +81,10 @@ export function buildTerrain(world, scene) {
     return new THREE.BufferAttribute(new Uint16Array(out), 1);
   };
   const indexAttr = grid(1), levels = [indexAttr, grid(2), grid(4)];
-  const dry = world.regionDef && world.regionDef.ground === 'desert', sea = world.sea, prairie = world.regionDef && world.regionDef.ground === 'plains';
+  const valley = world.regionDef && world.regionDef.ground === 'valley', dry = world.regionDef && (world.regionDef.ground === 'desert' || valley), sea = world.sea, prairie = world.regionDef && world.regionDef.ground === 'plains';
+  const infield = world.infieldMask;
   // mountain: grass, tundra up high, grey rock, snow. desert: sand, desert varnish up high, red rock in bands, no snow.
-  const [gA, gB, tundra, rA, rB, snow, gravel, tH] = prairie ? PRAIRIE : dry
+  const [gA, gB, tundra, rA, rB, snow, gravel, tH] = valley ? VALLEY : prairie ? PRAIRIE : dry
     ? [[0.70, 0.52, 0.35], [0.80, 0.63, 0.44], [0.62, 0.42, 0.29], [0.56, 0.27, 0.16], [0.74, 0.44, 0.28], [0.93, 0.95, 0.98], [0.64, 0.53, 0.41], 120]
     : sea != null ? [[0.30, 0.45, 0.18], [0.45, 0.51, 0.24], [0.44, 0.46, 0.28], [0.44, 0.42, 0.38], [0.58, 0.55, 0.50], [0.93, 0.95, 0.98], [0.45, 0.40, 0.33], 150]
     : [[0.27, 0.40, 0.17], [0.40, 0.46, 0.20], [0.47, 0.44, 0.29], [0.40, 0.38, 0.36], [0.52, 0.48, 0.43], [0.93, 0.95, 0.98], [0.45, 0.40, 0.33], 215];
@@ -87,10 +98,17 @@ export function buildTerrain(world, scene) {
       const n1 = noise(x / 55, z / 55) * 0.5 + 0.5, n2 = noise(x / 13 + 9, z / 13) * 0.5 + 0.5;
       let c = mix(gA, gB, n1 * 0.7 + n2 * 0.3);
       c = mix(c, tundra, sm((h - tH) / 60));
-      c = mix(c, dry ? mix(mix(rA, rB, 0.5 + 0.5 * Math.sin(h / 4.2 + n1 * 2.2)), [0.86, 0.72, 0.56], sm((Math.sin(h / 11 + 1.3) - 0.82) / 0.1) * 0.7) : mix(rA, rB, n2), rockT[v]);
+      c = mix(c, valley ? mix(mix(rA, rB, 0.5 + 0.5 * Math.sin(h / 6.5 + n1 * 2.6)), [0.52, 0.42, 0.50], sm((Math.sin(h / 17 + 0.4) - 0.7) / 0.15) * 0.6)
+        : dry ? mix(mix(rA, rB, 0.5 + 0.5 * Math.sin(h / 4.2 + n1 * 2.2)), [0.86, 0.72, 0.56], sm((Math.sin(h / 11 + 1.3) - 0.82) / 0.1) * 0.7) : mix(rA, rB, n2), rockT[v]);
+      if (valley) {
+        const salt = world.saltAt(x, z) * (1 - rockT[v]);   // the salt pan: crusted white
+        c = mix(c, [0.93, 0.91, 0.86], salt * (0.85 + 0.15 * n2));
+        c = mix(c, [0.40, 0.31, 0.24], sm((h - 95) / 80) * 0.5 * (1 - rockT[v]));                     // desert varnish on the fans
+      }
       if (sea != null) { const wl = world.waterAt(x, z); c = mix(c, [0.82, 0.74, 0.56], 1 - sm((h - wl - 1.5) / 2.5)); c = mix(c, [0.36, 0.42, 0.40], 1 - sm((h - wl + 2) / 3)); }   // beach sand (or a river's gravel), then the floor under the water
       c = mix(c, gravel, 1 - sm((roadDist[v] - 7) / 7));
       c = mix(c, snow, snowT[v]);
+      if (infield && infield[v]) c = ((Math.floor((x + 2000) / 16) + Math.floor((z + 2000) / 48)) % 2) ? [0.23, 0.39, 0.15] : [0.19, 0.33, 0.12];   // the infield: watered grass, mown in stripes
       const shade = 0.9 + 0.2 * n2;
       col[o] = lin(c[0] * shade); col[o + 1] = lin(c[1] * shade); col[o + 2] = lin(c[2] * shade);
     }
@@ -265,7 +283,7 @@ function buildCacti(world, scene, shadows) {
 // Small things that break up the open ground and mark the roads: bushes, stones, and marker posts along the verges.
 // None of them stop a car. Bushes and stones are grouped by map block and only drawn near the camera (see `near`).
 export function buildProps(world, scene, amount = 1) {
-  const { heights, normals, surf, rockT, snowT, roadDist, noise } = world, rnd = rng(world.seed * 53 + 9), q = {}, dry = world.regionDef && world.regionDef.ground === 'desert';
+  const { heights, normals, surf, rockT, snowT, roadDist, noise } = world, rnd = rng(world.seed * 53 + 9), q = {}, dry = world.regionDef && (world.regionDef.ground === 'desert' || world.regionDef.ground === 'valley');
   // a bush: two lumps, dark underneath
   const bush = (() => {
     const f = shaded(), lump = (cx, cy, cz, r, h) => {
@@ -288,7 +306,7 @@ export function buildProps(world, scene, amount = 1) {
   const span = 2 * HALF - 60, fill = (HALF / 1536) ** 2, nBush = Math.round((dry ? 30000 : 46000) * amount * fill), nStone = Math.round((dry ? 34000 : 26000) * amount * fill);   // fill: the same density on a bigger map
   for (let n = 0; n < nBush; n++) {
     const x = (rnd() - 0.5) * span, z = (rnd() - 0.5) * span, v = at(x, z), keep = rnd(), size = rnd(), turn = rnd(), hue = rnd();
-    if (surf[v] !== 2 || roadDist[v] < 8.5 || normals[v * 3 + 1] < 0.8 || snowT[v] > 0.05 || world.inTown(x, z) || (world.keepClear && world.keepClear[v])) continue;
+    if (surf[v] !== 2 || roadDist[v] < 8.5 || normals[v * 3 + 1] < 0.8 || snowT[v] > 0.05 || world.inTown(x, z) || (world.keepClear && world.keepClear[v]) || (world.saltAt && world.saltAt(x, z) > 0.2)) continue;
     if (noise(x / 90 + 7, z / 90 - 3) + noise(x / 23, z / 23 + 11) * 0.5 < 0.18 + keep * 0.35) continue;      // grows in patches
     bin('b', x, z).push({ x, z, y: world.sample(x, z, q), s: 0.55 + size * 0.95, r: turn * TAU, hue, nx: q.nx, nz: q.nz });
   }
@@ -369,7 +387,7 @@ void main() {
 export const SKY = { top: 0x2a6fd6, mid: 0x7db4ee, hor: 0xd7e6f2, fog: 0xcfdfec, ground: 0x4f5a3a, envTop: 0x6a9be0, envMid: 0xa3caf0, light: [0xcfe2ff, 0x5a5340], dust: [0xbfbfbf, 0xb89468, 0x9a9a72, 0xa39a8e, 0xffffff] };
 export const SKIES = { mountain: SKY,
   coast: { top: 0x2a72d8, mid: 0x80b8ee, hor: 0xdbe9f3, fog: 0xd3e3ee, ground: 0x4f5a3a, envTop: 0x6a9be0, envMid: 0xa3caf0, light: [0xd2e6ff, 0x55603f], dust: [0xbfbfbf, 0xcdb88e, 0x9a9a72, 0xa39a8e, 0xffffff] },
-  speedway: { top: 0x2766d0, mid: 0x7fb2ea, hor: 0xe4e3d6, fog: 0xdcdccc, ground: 0x6a6a40, envTop: 0x6a9be0, envMid: 0xa8c8ea, light: [0xd6e4fa, 0x6a6242], dust: [0xbfbfbf, 0xb89468, 0xa59a6a, 0xa39a8e, 0xffffff] },
+  speedway: { top: 0x2a6fd6, mid: 0x8cbdea, hor: 0xeee3cf, fog: 0xe8dcc6, ground: 0x9a8466, envTop: 0x72a2e0, envMid: 0xbccfe4, light: [0xdde6f6, 0x86705a], dust: [0xc8bcaa, 0xc6a272, 0xd8bb8c, 0xb48c6c, 0xffffff] },
   desert: { top: 0x2e6fcf, mid: 0x86b8e6, hor: 0xeadcc6, fog: 0xe3d2b8, ground: 0x8a6446, envTop: 0x6f9fde, envMid: 0xb4cbe2, light: [0xd8e4f6, 0x7d5a40], dust: [0xc4b8a8, 0xc29a6a, 0xd2b07e, 0xb07a5a, 0xffffff] } };
 // The sea: one wide sheet of water at the region's sea level, out past the horizon.
 export function buildSea(world, scene) {
@@ -447,6 +465,7 @@ const TOWN_STYLE = {
   mountain: { walls: [0x8a6a4a, 0xa88a62, 0xcbbca4, 0x76583c, 0xb9a88a], roofs: [0x3b3f45, 0x5a2e24, 0x34402f], pitch: 0.75, plinth: 0x77736b },
   desert: { walls: [0xc9a27a, 0xd8b48c, 0xb88a62, 0xe2cba6, 0xc79070], roofs: [0x9a7556, 0xb08a64, 0x7d5f48], pitch: 0, plinth: 0x9a7a5c },
   coast: { walls: [0xefebe2, 0xd9e4ea, 0xf0d9c4, 0xcfe0d2, 0xece2b8], roofs: [0x9b3a2a, 0x2f4f6f, 0x5a5f66], pitch: 0.5, plinth: 0x8c8a84 },
+  valley: { walls: [0xd9c7a4, 0xe8e2d4, 0xc98f62, 0xb5a78f, 0xe2d2b0], roofs: [0x6b6f74, 0x9a5236, 0x7b6a58], pitch: 0.18, plinth: 0x9a8a72 },
   plains: { walls: [0xa8553a, 0xe8e2d4, 0xc9a77c, 0x8f4a34, 0xd8cfb8], roofs: [0x6b6f74, 0x8a4a32, 0x4b5560], pitch: 0.35, plinth: 0x8e8577 },
 };
 function gable(w, d, rh, over = 0.35) {   // a roof: ridge along x, eaves overhanging by `over`
@@ -755,6 +774,115 @@ export function buildSpeedway(world, scene) {
   W.walls.forEach((p, k) => { if (k % 5) return; b.origin(p.x, p.y, p.z, p.yaw); b.box(0.12, 5.5, 0.12, lam(0x80868c), 0, 2.75, 0); });
   strip(W.pitWall, false, 1.05, 0.3, wallMat);
   for (const p of W.lips) { b.origin(p.x, p.y, p.z, p.yaw); b.box(0.12, 0.9, 2.2, lam(0xbfc3c7), 0, 0.45, 0); }
+  // the tunnel cut: concrete walls from the floor to ground level each side of the road, and a concrete deck at ground
+  // level from each wall's top out to the railing (where the track's decks are not overhead)
+  if (W.cut && W.cut.length > 1) {
+    const top = W.H0 + 0.35, hw = world.roads.find((r) => r.access).hw, pos = [], idx = [], dpos = [], didx = [];
+    const quad = (P, I, a, b, c, d) => { const k = P.length / 3; P.push(...a, ...b, ...c, ...d); I.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); };
+    for (let q = 0; q < W.cut.length - 1; q++) {
+      const A = W.cut[q], B = W.cut[q + 1]; if (B.s !== A.s + 1) continue;
+      for (const sg of [1, -1]) {
+        const at = (P, o, y) => [P.x + P.lx * sg * o, y, P.z + P.lz * sg * o];
+        const fa = hw + 1.6, ba = hw + 2.1;
+        quad(pos, idx, at(A, fa, A.floor - 0.4), at(B, fa, B.floor - 0.4), at(A, fa, top), at(B, fa, top));      // the face
+        quad(dpos, didx, at(A, hw - 0.1, A.floor + 0.035), at(B, hw - 0.1, B.floor + 0.035), at(A, fa, A.floor + 0.035), at(B, fa, B.floor + 0.035));   // the gutter at its foot
+        quad(pos, idx, at(A, fa, top), at(B, fa, top), at(A, ba, top), at(B, ba, top));                          // the top
+        if (A.open && B.open) quad(dpos, didx, at(A, ba, top - 0.03), at(B, ba, top - 0.03), at(A, hw + 11.6, top - 0.03), at(B, hw + 11.6, top - 0.03));
+      }
+    }
+    const mk = (P, I, mat) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals(); const m = new THREE.Mesh(g, mat); m.receiveShadow = true; group.add(m); };
+    mk(pos, idx, new THREE.MeshLambertMaterial({ color: 0xc9c5bb, side: THREE.DoubleSide }));
+    mk(dpos, didx, new THREE.MeshLambertMaterial({ color: 0xa9a59b, side: THREE.DoubleSide }));
+  }
+  // ---- the infield (build 40) ----
+  const oval = world.roads[0], I = W.infield;
+  // the apron: a flat paved strip inside the track's inside edge all the way round (not over the tunnel cut), so
+  // the pit lane runs off it and onto the track like a real one
+  {
+    const nearCut = (x, z) => (W.cut || []).some((c) => (c.x - x) ** 2 + (c.z - z) ** 2 < 15 * 15);
+    const pos = [], idx = [], uv = [], y = W.H0 + 0.3 + 0.025;
+    let prev = null;
+    for (let i = 0; i <= oval.n; i++) {
+      const f = world.frame(oval, i % oval.n), a = [f.x + f.lx * (oval.hw - 0.2), f.z + f.lz * (oval.hw - 0.2)], c = [f.x + f.lx * (oval.hw + 9), f.z + f.lz * (oval.hw + 9)];
+      const skip = nearCut(a[0], a[1]) || nearCut(c[0], c[1]);
+      const k = pos.length / 3; pos.push(a[0], y, a[1], c[0], y, c[1]); uv.push(0, i * 0.15, 1, i * 0.15);
+      if (prev !== null && !skip && !prev) idx.push(k - 2, k, k - 1, k - 1, k, k + 1);
+      prev = skip;
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+    const t = signTexture(64, 256, (c, w, h) => { c.fillStyle = '#6a6c70'; c.fillRect(0, 0, w, h); for (let k = 0; k < 900; k++) { c.fillStyle = Math.random() > 0.5 ? 'rgba(255,255,255,0.07)' : 'rgba(0,0,0,0.1)'; c.fillRect(Math.random() * w, Math.random() * h, 1.5, 1.5); } c.fillStyle = '#e8e6de'; c.fillRect(w - 3, 0, 3, h); });
+    t.wrapS = t.wrapT = THREE.RepeatWrapping;
+    const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: t, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 2 })); m.receiveShadow = true; group.add(m);
+  }
+  if (I) {
+    const P = I.paddock, pad = new THREE.Mesh(new THREE.PlaneGeometry(P.x1 - P.x0, P.z1 - P.z0).rotateX(-Math.PI / 2), lam(0x707276));
+    pad.position.set((P.x0 + P.x1) / 2, W.H0 + 0.04, (P.z0 + P.z1) / 2); pad.receiveShadow = true; group.add(pad);
+    const white = lam(0xe9e6dc), grey = lam(0x8c9096), dark = lam(0x2b2e33), glass = new THREE.MeshLambertMaterial({ color: 0x2c4a66, emissive: 0x0a1622 }), red = lam(0xb3261e), blue = lam(0x2f5fae);
+    for (const o of I.boxes) {
+      b.origin(o.x, o.y, o.z, o.yaw);
+      if (o.kind === 'garages') {         // team garages: a long low block, a roll-up door every 6 m on the pit lane side
+        b.box(o.w, o.h, o.d, white, 0, o.h / 2, 0); b.box(o.w + 0.6, 0.5, o.d + 1.4, grey, 0, o.h + 0.25, 0.3);
+        for (let x = -o.w / 2 + 3.5; x < o.w / 2 - 2; x += 6) { b.box(4.4, 3.6, 0.1, dark, x, 1.8, o.d / 2 + 0.03); b.box(4.6, 0.25, 0.14, red, x, 3.75, o.d / 2 + 0.05); }
+      } else if (o.kind === 'media') {    // the media centre: a concrete base and three floors of glass
+        b.box(o.w, 4, o.d, white, 0, 2, 0); b.box(o.w - 1, o.h - 4, o.d - 1, glass, 0, 4 + (o.h - 4) / 2, 0);
+        for (let y = 7; y < o.h; y += 3.4) b.box(o.w - 0.6, 0.3, o.d - 0.6, white, 0, y, 0);
+        b.box(o.w + 1, 0.6, o.d + 1, grey, 0, o.h + 0.3, 0);
+      } else if (o.kind === 'victory') {  // victory lane: a raised checkered stage under an arch
+        b.box(o.w, o.h, o.d, lam(0x26282c), 0, o.h / 2, 0);
+        for (let i = 0; i < 6; i++) for (let j = 0; j < 5; j++) if ((i + j) % 2) b.box(o.w / 6, 0.04, o.d / 5, white, -o.w / 2 + o.w / 12 + i * o.w / 6, o.h + 0.02, -o.d / 2 + o.d / 10 + j * o.d / 5);
+        for (const x of [-o.w / 2 + 0.6, o.w / 2 - 0.6]) b.box(0.6, 6, 0.6, red, x, 3, o.d / 2 - 0.6);
+        b.box(o.w, 1.6, 0.4, red, 0, 6.4, o.d / 2 - 0.6);
+        const vt = signTexture(512, 64, (c, w, h) => { c.fillStyle = '#b3261e'; c.fillRect(0, 0, w, h); c.fillStyle = '#f3efe4'; c.font = `700 46px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('VICTORY LANE', w / 2, h / 2 + 2); });
+        b.plane(o.w - 0.4, 1.4, new THREE.MeshBasicMaterial({ map: vt }), 0, 6.4, o.d / 2 - 0.38);
+      } else if (o.kind === 'pylon') {    // the scoring pylon: a tall dark tower with the running order lit down it
+        b.box(o.w, o.h, o.d, dark, 0, o.h / 2, 0);
+        const pt = signTexture(64, 512, (c, w, h) => { c.fillStyle = '#121418'; c.fillRect(0, 0, w, h); c.font = `700 40px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle';
+          for (let k = 0; k < 10; k++) { c.fillStyle = k ? '#f2c14e' : '#ffffff'; c.fillText(String([7, 23, 31, 4, 88, 16, 42, 12, 9, 64][k]), w / 2, 26 + k * 48); } });
+        const pm = new THREE.MeshBasicMaterial({ map: pt });
+        for (const r of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) b.plane(o.w - 0.6, o.h - 6, pm, Math.sin(r) * (o.w / 2 + 0.02), (o.h - 6) / 2 + 2, Math.cos(r) * (o.d / 2 + 0.02), 0, r);
+        b.box(o.w + 1.2, 3, o.d + 1.2, red, 0, o.h + 1.5, 0);
+      }
+    }
+    // motorhomes: white bodies, a coloured stripe, a dark windscreen, an awning on some
+    const stripe = [red, blue, lam(0x2e7d4f), lam(0xd08a2a), lam(0x5a5f66)];
+    for (const v of I.rvs) {
+      b.origin(v.x, W.H0, v.z, v.yaw);
+      b.box(2.5, 3.1, 10.5, white, 0, 1.85, 0); b.box(2.54, 0.35, 10.2, stripe[v.hue], 0, 1.5, 0); b.box(2.3, 0.9, 0.1, dark, 0, 2.4, 5.26);
+      for (const z of [-3.6, 3.4]) for (const x of [-1.05, 1.05]) b.cyl(0.45, 0.45, 0.35, 10, dark, x, 0.45, z, 0, 0, Math.PI / 2);
+      if (v.hue % 2) b.box(2.6, 0.08, 4.5, stripe[(v.hue + 2) % 5], 2.5, 2.9, -1.5);
+    }
+    // the track's name mown into the infield grass, readable from the grandstands
+    const L = I.logo, lt = signTexture(1024, 214, (c, w, h) => { c.clearRect(0, 0, w, h); c.fillStyle = 'rgba(236,240,226,0.92)'; c.font = `800 190px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(world.regionDef.name.split(' ')[0].toUpperCase(), w / 2, h / 2 + 8); });
+    const logo = new THREE.Mesh(new THREE.PlaneGeometry(L.w, L.d).rotateX(-Math.PI / 2), new THREE.MeshLambertMaterial({ map: lt, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }));
+    logo.position.set(L.x, W.H0 + 0.08, L.z); group.add(logo);
+  }
+  // start and finish: a checkered band across the track at the dogleg, and a flag stand over the outside edge
+  {
+    const k = W.kApex, f = world.frame(oval, k), bk = oval.bank[k], hw = oval.hw, pos = [], uv = [];
+    for (const [d, u] of [[-hw, 0], [hw, 1]]) for (const [a, v] of [[-0.9, 0], [0.9, 1]]) { pos.push(f.x + f.lx * d + f.tx * a, oval.h[k] + d * bk + 0.06, f.z + f.lz * d + f.tz * a); uv.push(u * 16, v * 2); }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex([0, 2, 1, 1, 2, 3]); g.computeVertexNormals();
+    const ct = signTexture(32, 32, (c, w, h) => { c.fillStyle = '#f3f1ea'; c.fillRect(0, 0, w, h); c.fillStyle = '#16181c'; c.fillRect(0, 0, w / 2, h / 2); c.fillRect(w / 2, h / 2, w / 2, h / 2); });
+    ct.wrapS = ct.wrapT = THREE.RepeatWrapping; ct.magFilter = THREE.NearestFilter;
+    const fin = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: ct, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2 })); fin.receiveShadow = true; group.add(fin);
+    const top = oval.h[k] - hw * bk, sx = f.x - f.lx * (hw + 2.2), sz = f.z - f.lz * (hw + 2.2);
+    b.origin(sx, top, sz, Math.atan2(f.lx, f.lz));
+    for (const a of [-2.2, 2.2]) b.box(0.4, 8, 0.4, lam(0x7d848c), a, 4, 0);
+    b.box(5.4, 2.4, 4.2, lam(0xe9e6dc), 0, 8.6, 2.6); b.box(5.0, 1.2, 0.1, lam(0x2c4a66), 0, 8.9, 4.72); b.box(5.8, 0.3, 4.6, lam(0xb3261e), 0, 9.95, 2.6);
+  }
+  // pit stalls: a white line across the pit lane every 9 m where it runs at full width
+  {
+    const pit = world.roads.find((r) => r.pit), lines = [];
+    if (pit) for (let i = 30; i < pit.n - 30; i += 4.5) {
+      const j = Math.floor(i), f = world.frame(pit, j); lines.push(f);
+    }
+    const lm = new THREE.MeshLambertMaterial({ color: 0xe9e6dc, polygonOffset: true, polygonOffsetFactor: -2 });
+    for (const f of lines) { b.origin(f.x, f.h + 0.035, f.z, f.yaw); b.box(2 * pit.hw * 0.42, 0.01, 0.25, lm, -pit.hw * 0.5, 0, 0); }
+  }
+  // light towers round the outside of the track
+  for (let i = 0; i < oval.n; i += 61) {
+    const f = world.frame(oval, i), top = oval.h[i] - oval.hw * oval.bank[i], x = f.x - f.lx * (oval.hw + 16), z = f.z - f.lz * (oval.hw + 16);
+    b.origin(x, top - 0.5, z, Math.atan2(f.lx, f.lz)); b.box(0.7, 34, 0.7, lam(0x9aa0a6), 0, 17, 0); b.box(6, 2.6, 0.6, lam(0x50555c), 0, 34.5, 0.6); b.box(5.6, 2.2, 0.1, new THREE.MeshBasicMaterial({ color: 0xfff6dc }), 0, 34.5, 0.92);
+  }
   // grandstands: stepped tiers of seats, a roof on posts
   const seat = [lam(0x2f5fae), lam(0xb3261e), lam(0xd9d6cf)], steel = lam(0x7d848c);
   for (const o of W.grand) {
@@ -800,11 +928,26 @@ export function buildSpeedway(world, scene) {
     ap.position.set(T.x - T.lx * 32, W.H0 + 0.02, T.z - T.lz * 32); ap.rotation.y = T.yaw; ap.receiveShadow = true; group.add(ap);
   }
   // the prairie past the map's east edge, and a gravel verge beside the interstate out there
-  const C = world.corridor, len = C.x1 + 1500 - world.half, grain = new THREE.MeshLambertMaterial({ color: 0x8a8448 });
+  const C = world.corridor, len = C.x1 + 1500 - world.half, grain = new THREE.MeshLambertMaterial({ color: 0xc9b08a });
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(len, 5000, 1, 1).rotateX(-Math.PI / 2), grain);
   ground.position.set(world.half + len / 2, W.H0 - 0.02, W.zI); ground.receiveShadow = true; group.add(ground);
   const verge = new THREE.Mesh(new THREE.PlaneGeometry(len - 1500, 2 * isl.hw + 12, 1, 1).rotateX(-Math.PI / 2), lam(0x8a7d68));
   verge.position.set(world.half + (len - 1500) / 2, W.H0 + 0.01, W.zI); verge.receiveShadow = true; group.add(verge);
+  // far mountain ranges all round the horizon, hazy with distance; main.js keeps the ring centred on the camera
+  {
+    const R = 5200, n = 360, pos = [], col = [], idx = [], rnd = rng(911), hor = new THREE.Color(SKIES.speedway.hor), mt = new THREE.Color(0x9c8a86), mt2 = new THREE.Color(0xb7a49a);
+    let hA = 0, hB = 0;
+    for (let i = 0; i <= n; i++) {
+      const a = i / n * TAU; if (i % 9 === 0) { hA = hB; hB = 120 + rnd() * 420; }
+      const t = (i % 9) / 9, top = hA + (hB - hA) * (t * t * (3 - 2 * t)) + 25 * Math.sin(i * 1.7) + 14 * Math.sin(i * 4.3);
+      const x = Math.cos(a) * R, z = Math.sin(a) * R, c = (i % 18 < 9 ? mt : mt2);
+      pos.push(x, W.H0 - 60, z, x, W.H0 + top, z); col.push(hor.r, hor.g, hor.b, c.r, c.g, c.b);
+      if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); }
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx);
+    const back = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, fog: false, side: THREE.DoubleSide, depthWrite: false }));
+    back.renderOrder = -1; back.frustumCulled = false; scene.add(back); group.userData.backdrop = back;
+  }
   scene.add(group);
   return group;
 }

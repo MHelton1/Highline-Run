@@ -180,7 +180,18 @@ export const UPGRADES = [
   { key: 'tires', name: 'Tires', what: 'More grip on every surface: later braking, faster corners.', cost: [0.1, 0.16, 0.26] },
   { key: 'suspension', name: 'Suspension', what: 'Longer travel and firmer damping: calmer over bumps and landings, harder to roll.', cost: [0.1, 0.16, 0.26] },
   { key: 'weight', name: 'Weight', what: 'Strip weight: sharper acceleration, braking and turn-in.', cost: [0.12, 0.2, 0.32] },
+  // build 40
+  { key: 'aero', name: 'Aero', what: 'A splitter, a wing and a smoother underbody: more grip at speed and less drag. On the Zenith 300 it is a low-drag speed kit with a taller top gear.', cost: [0.1, 0.18, 0.3] },
+  { key: 'armor', name: 'Body', what: 'A roll cage and stronger panels: knocks do less damage. Adds a little weight.', cost: [0.08, 0.14, 0.22] },
 ];
+export const UP_N = UPGRADES.length;
+// how well each kind of car takes a knock (1 = the rally hatch): trucks and wagons shrug off what would crumple a
+// light sports car, and the hypercar is the most fragile of all
+const TOUGH = { hatch: 1, buggy: 0.9, truck: 1.7, coupe: 0.85, sprint: 0.8, wagon: 1.25, trophy: 1.5, apex: 0.8, ridge: 1.6, mesa: 0.95, breeze: 0.8, endure: 0.85, champ: 1, hyper: 0.6 };
+export const toughness = (id, up = []) => (TOUGH[id] ?? 1) * (1 + 0.3 * (up[5] || 0));
+// per car changes to how the engine and aero stages work (default: engine +9% torque a stage; aero -5% drag, +30%
+// downforce a stage). The hypercar's are tuned so a fully built one tops 500 mph on the interstate.
+const UP_EFFECT = { hyper: { eng: 0.22, drag: 0.15, down: -0.12, od: 0.1 } };
 export const upgradeCost = (id, track, level) => Math.round(CARS[id].value * UPGRADES[track].cost[level] / 10) * 10;
 
 export const TUNING = [
@@ -193,13 +204,16 @@ export const TUNING = [
 export const stockTune = (id) => ({ gear: 0, spring: 0, ride: 0, stab: 1, tc: CARS[id].base.tc });
 
 // The numbers the physics runs on, for one car with its upgrades [engine, tires, suspension, weight] and tuning.
-export function buildSpec(id, up = [0, 0, 0, 0], tune = {}) {
-  const c = CARS[id], b = c.base, t = { ...stockTune(id), ...tune }, [eng, tyr, sus, wgt] = up;
+export function buildSpec(id, up = [0, 0, 0, 0, 0, 0], tune = {}) {
+  const c = CARS[id], b = c.base, t = { ...stockTune(id), ...tune }, [eng, tyr, sus, wgt] = up, aero = up[4] || 0, arm = up[5] || 0, E = UP_EFFECT[id] || {};
   const s = { ...b, id, box: { ...b.box } };
   delete s.shiftUp; delete s.shiftDown; delete s.launch;
-  s.torque = b.torque * (1 + 0.09 * eng);
+  s.torque = b.torque * (1 + (E.eng ?? 0.09) * eng);
+  s.cdA = b.cdA * (1 - (E.drag ?? 0.05) * aero); s.downforce = b.downforce * (1 + (E.down ?? 0.3) * aero);
+  if (E.od && aero) { s.gears = b.gears.slice(); s.gears[s.gears.length - 1] = b.gears[b.gears.length - 1] - E.od * aero; }
+  s.tough = toughness(id, up);
   s.grip = b.grip * (1 + 0.045 * tyr);
-  const mk = 1 - 0.045 * wgt, kMul = 1 + 0.25 * t.spring;
+  const mk = (1 - 0.045 * wgt) * (1 + 0.02 * arm), kMul = 1 + 0.25 * t.spring;
   s.mass = b.mass * mk; s.inertia = b.inertia.map((v) => v * mk);
   s.springK = b.springK * kMul; s.arbF = b.arbF * kMul; s.arbR = b.arbR * kMul;
   const dMul = Math.sqrt(kMul * mk) * (1 + 0.05 * sus);                 // keeps the damping ratio as stiffness and weight change
@@ -239,7 +253,7 @@ export const ratingFrom = (spec, m) => Math.max(100, Math.min(999, Math.round(10
 export const classOf = (pr) => { const i = CLASSES.findIndex(([, mx]) => pr <= mx); return i < 0 ? CLASSES.length - 1 : i; };
 export const classText = (pr) => CLASSES[classOf(pr)][0] + ' ' + pr;
 const prCache = new Map();
-export function carRating(id, up = [0, 0, 0, 0], tune = stockTune(id)) {
+export function carRating(id, up = [0, 0, 0, 0, 0, 0], tune = stockTune(id)) {
   const key = id + up.join('') + TUNING.map((t) => tune[t.key]).join(',');
   let v = prCache.get(key);
   if (v == null) { const spec = buildSpec(id, up, tune); v = ratingFrom(spec, measure(spec, 45)); prCache.set(key, v); }

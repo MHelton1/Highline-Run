@@ -40,7 +40,7 @@ const REGION_EVENTS = {
   },
   // the speedway (build 38): the ring events run on the oval, several laps at a time, against faster rivals
   speedway: {
-    spots: { ring: 'Oval races', west: 'Ranch Road Run', east: 'Ranch Road Return', trial: 'Prairie Scramble', inter: 'Interstate Run', drag: 'Truck Stop Drags' },
+    spots: { ring: 'Oval races', west: 'Ranch Road Run', east: 'Ranch Road Return', trial: 'Prairie Scramble', inter: 'Interstate Run', drag: 'Truck Stop Drags', fig8: 'Figure 8 races', dirtOval: 'Dirt oval races' },
     ring: { id: 'oval', oval: true, name: 'Ironhorse Grand Prix', short: 'Grand Prix', laps: 4, tag: 'Oval · tarmac · 4 laps', blurb: 'Four laps of the banked oval against three rivals. Flat out down the straights; lift a little for the 24 degree turns if the car will not hold them.',
       rivals: [{ num: 23, car: 'coupe', skill: 0.66, vcap: 52, paint: 5 }, { num: 8, car: 'coupe', skill: 0.6, vcap: 50, paint: 1 }, { num: 41, car: 'hatch', skill: 0.66, vcap: 49, paint: 2 }], prize: [2500, 1300, 650, 150] },
     clock: { id: 'ovalb', oval: true, name: 'Ironhorse Reverse', short: 'Reverse', laps: 4, tag: 'Oval · tarmac · 4 laps', blurb: 'The oval the wrong way round: right turns all the way, still on the banking. Four laps.',
@@ -77,7 +77,7 @@ export function buildRaces(world) {
     const o = over[d.id] || {}, rivals = o.rivals ? d.rivals.map((r, k) => ({ ...r, ...o.rivals[k] })) : d.rivals;
     return { ...d, ...o, rivals, short: o.short || d.short, base: d.id, dist: o.laps ? d.path.len * o.laps : d.dist };
   });
-  const extra = [outerRace(world), interRace(world), ...dragRaces(world)].filter(Boolean), out = [...all, ...extra];
+  const extra = [outerRace(world), interRace(world), ...dragRaces(world), ...dirtTracks(world)].filter(Boolean), out = [...all, ...extra];
   for (const d of out) d.cls = classLimit(d);
   return out;
 }
@@ -113,6 +113,36 @@ function dragRaces(world) {
     make('dragx', 'Half Mile Shootout', 'Half mile', 805, 'Half a mile flat out against three serious cars. Top speed counts as much as the launch here.',
       [R(99, 'apex', 1), R(31, 'coupe', 5, [3, 3, 3, 3]), R(64, 'coupe', 0, [2, 2, 1, 1])], [3000, 1500, 750, 200]),
   ];
+}
+
+// the speedway's dirt tracks (build 41): the figure 8 by the Mile 10 truck stop, raced on dirt or flooded as a mud bog
+// (the same track, `mud`: slippery and draggy, see MUD in vehicle.js), and the dirt oval outside Sundown Flats.
+// Dirt races take any car (no class limit).
+function dirtTracks(world) {
+  const L = world.places.lines, out = [];
+  const lapRace = (key, o) => {
+    const line = L[key], road = world.roads[line.road], path = makePath(road), start = path.of(line.idx);
+    const gates = Array.from({ length: 6 }, (_, k) => { const f = path.at(start + Math.round(path.n * (k + 1) / 6)); return { x: f.x, z: f.z, y: f.y, idx: f.i, r: 14, prog: Math.round(path.n * (k + 1) / 6) * path.ds }; });
+    path.mud = !!o.mud;
+    out.push({ base: o.id, spot: key, kind: 'circuit', kidCap: 14, x: line.x, z: line.z, y: line.y, path, startIdx: start, gates, dist: path.len * o.laps, road: line.road, ...o });
+  };
+  if (L.fig8) {
+    lapRace('fig8', { id: 'fig8', name: world.regionDef.fig8, short: 'Figure 8', laps: 5, tag: 'Figure 8 · dirt · 5 laps',
+      blurb: 'Five laps of the dirt figure 8 against three rivals. The track crosses itself in the middle, so watch for cars coming across.',
+      rivals: [{ num: 88, car: 'buggy', skill: 0.5, vcap: 24, paint: 2 }, { num: 13, car: 'hatch', skill: 0.5, vcap: 23, paint: 5 }, { num: 70, car: 'truck', skill: 0.55, vcap: 22, paint: 0 }], prize: [1600, 800, 400, 100] });
+    lapRace('fig8', { id: 'mudbog', name: 'Figure 8 Mud Bog', short: 'Mud Bog', laps: 4, mud: true, tag: 'Figure 8 · mud · 4 laps',
+      blurb: 'The figure 8 flooded and churned into a mud bog: slow, slippery and heavy going. Four laps. A truck or four wheel drive pulls through best.',
+      rivals: [{ num: 4, car: 'truck', skill: 0.55, vcap: 17, paint: 3 }, { num: 21, car: 'trophy', skill: 0.5, vcap: 17, paint: 1 }, { num: 52, car: 'buggy', skill: 0.5, vcap: 16, paint: 6 }], prize: [2000, 1000, 500, 150] });
+  }
+  if (L.dirtOval) {
+    lapRace('dirtOval', { id: 'dirtoval', name: world.regionDef.dirtOval, short: 'Dirt Oval', laps: 8, tag: 'Oval · dirt · 8 laps',
+      blurb: 'Eight laps of the flat dirt oval outside Sundown Flats. Throw it sideways into the turns and keep your foot in.',
+      rivals: [{ num: 17, car: 'buggy', skill: 0.55, vcap: 27, paint: 4 }, { num: 6, car: 'hatch', skill: 0.55, vcap: 26, paint: 0 }, { num: 34, car: 'wagon', skill: 0.55, vcap: 25, paint: 2 }], prize: [1800, 900, 450, 120] });
+    lapRace('dirtOval', { id: 'dirtoval15', name: 'Sundown 15', short: 'Sundown 15', laps: 15, tag: 'Oval · dirt · 15 laps',
+      blurb: 'The feature race: fifteen laps, about six and a half miles, against tuned cars. Patience wins this one.',
+      rivals: [{ num: 1, car: 'trophy', up: [2, 2, 2, 1], skill: 0.6, vcap: 31, paint: 5 }, { num: 9, car: 'buggy', up: [2, 2, 1, 1], skill: 0.6, vcap: 30, paint: 3 }, { num: 99, car: 'hatch', up: [3, 3, 2, 2], skill: 0.6, vcap: 30, paint: 1 }], prize: [4000, 2000, 1000, 250] });
+  }
+  return out;
 }
 
 // the speedway's interstate: a 20 mile time trial from the on-ramp to Sundown Flats, a checkpoint every two miles.
@@ -182,6 +212,7 @@ export const PLACES = ['1st', '2nd', '3rd', '4th'];
 export class Race {
   constructor(world, def, player, level = 1) {
     this.world = world; this.def = def; this.player = player; this.events = []; this.level = level;
+    if (def.road != null && world.roads[def.road].mudOk) world.roads[def.road].mud = def.mud ? 1 : 0;   // the figure 8: dry, or a mud bog
     const lv = this.lv = LEVELS[level];
     this.state = 'count'; this.count = 3.4; this.shown = 4; this.t = 0; this.clock = 0; this.gate = 0; this.lap = 0; this.pos = 1; this.result = null; this.bump = 0;
     this.gates = def.gates; this.rivals = []; this.track = null;
@@ -193,7 +224,7 @@ export class Race {
       this.rivals = def.rivals.map((r, k) => {
         const spec = buildSpec(r.car, r.up), car = new Vehicle(world, spec), s = slot(k);
         car.place(s.x, s.z, s.f.yaw);
-        return { ...r, spec, car, time: null, driver: new Driver(car, p, { skill: r.skill * lv.skill, vcap: Math.min(r.vcap * lv.vcap, lv.cap || 99), lane: s.lat, idx: s.f.i, prog: -s.back }) };
+        return { ...r, spec, car, time: null, driver: new Driver(car, p, { skill: r.skill * lv.skill, vcap: Math.min(r.vcap * lv.vcap, lv.cap ? Math.min(lv.cap, def.kidCap ?? 99) : 99), lane: s.lat, idx: s.f.i, prog: -s.back }) };
       });
       const s = slot(this.rivals.length);
       player.place(s.x, s.z, s.f.yaw);

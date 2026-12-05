@@ -173,7 +173,8 @@ export function buildRoads(world, scene) {
       const i = road.closed ? (a0 + k) % road.n : a0 + k;
       const p = road.closed ? (i - 1 + road.n) % road.n : Math.max(a0, i - 1), q = road.closed ? (i + 1) % road.n : Math.min(a1, i + 1);
       let tx = road.x[q] - road.x[p], tz = road.z[q] - road.z[p]; const l = Math.hypot(tx, tz); tx /= l; tz /= l;
-      const lx = tz, lz = -tx, y = road.h[i] + 0.03, vv = k * road.ds / 12, hw = road.hw, tilt = road.bank ? road.bank[i] * hw : 0;
+      const lx = tz, lz = -tx, y = road.h[i] + 0.03 + (road.fig8 && k > cnt / 2 ? 0.04 : 0),   // (the figure 8's second lobe a hair higher where it crosses the first)
+        vv = k * road.ds / 12, hw = road.hw, tilt = road.bank ? road.bank[i] * hw : 0;
       // skirtL, edgeL, edgeR, skirtR (a banked road: the left edge higher by bank x hw, the right lower)
       pos.push(road.x[i] + lx * (hw + 1.2), y + tilt - 0.9, road.z[i] + lz * (hw + 1.2), road.x[i] + lx * hw, y + tilt, road.z[i] + lz * hw,
         road.x[i] - lx * hw, y - tilt, road.z[i] - lz * hw, road.x[i] - lx * (hw + 1.2), y - tilt - 0.9, road.z[i] - lz * (hw + 1.2));
@@ -184,7 +185,7 @@ export function buildRoads(world, scene) {
     g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
     g.setIndex(idx);
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: roadTexture(road.tex || road.surf), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: road.surf === SURF.ASPHALT ? -2 : -1, polygonOffsetUnits: -2 }));
-    m.receiveShadow = true; m.frustumCulled = false; scene.add(m);
+    m.receiveShadow = true; m.frustumCulled = false; scene.add(m); road.mesh = m;
   }
 }
 

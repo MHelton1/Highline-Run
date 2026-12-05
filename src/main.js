@@ -333,12 +333,13 @@ function start(hot) {
   }
   function trail(c, dt, rate) {    // dust, mud, spray, snow and tyre smoke behind one car
     const wet = wetNow(), snow = snowNow();
-    c.dustAcc = (c.dustAcc || 0) + dt * Math.min(1, c.speed / 12) * rate * (wet > 0.3 || snow > 0.3 ? 1.4 : 1) * (1 + 0.5 * Math.min(1, (c.spec.driveFront || 0) / 0.35));
+    c.dustAcc = (c.dustAcc || 0) + dt * Math.min(1, Math.max(c.speed, c.mud ? 8 : 0) / 12) * rate * (wet > 0.3 || snow > 0.3 || c.mud ? 1.4 : 1) * (1 + 0.5 * Math.min(1, (c.spec.driveFront || 0) / 0.35));
     while (c.dustAcc > 1) {
       c.dustAcc -= 1;
       // four-wheel-drive cars throw as much off the front tyres as off the back
       const front = (c.spec.driveFront || 0) > 0.05 && Math.random() < 0.5 * Math.min(1, c.spec.driveFront / 0.35);
       const w = c.wheels[(front ? 0 : 2) + (Math.random() * 2 | 0)]; if (!w.onGround) continue; const loose = w.surf !== SURF.ASPHALT;
+      if (w.mud) { if (c.speed > 2 || w.slip > 0.3) { mud(w.hit, c, SURF.DIRT); if (Math.random() < 0.6) spray(w.hit, c, 0x4a3524, 0.9, 0.4); } continue; }   // the mud bog
       if (snow > 0.3 && Math.random() < snow) { if (c.speed > 4 || w.slip > 0.4) spray(w.hit, c, SNOW_COL[w.surf], loose ? 1 : 0.8, loose ? 0.6 : 0.4); continue; }
       if (wet > 0.3 && Math.random() < wet) {
         if (loose && w.surf !== SURF.SNOW) { if (c.speed > 3 || w.slip > 0.4) { mud(w.hit, c, w.surf); if (Math.random() < 0.5) spray(w.hit, c, MUD_COL[w.surf], 0.9, 0.35); } }
@@ -513,13 +514,15 @@ function start(hot) {
     if (on) { car.applySpec(buildSpec(SCHOOL_CAR)); if (vis) { scene.remove(vis.car); vis.dispose(); } vis = buildCar(car.spec, { paint: PAINTS[SCHOOL_PAINT_INDEX].hex }); scene.add(vis.car); flames = []; shownId = 'school'; audio.setCar(CARS[SCHOOL_CAR].sound); }
     else if (shownId === 'school') { car.applySpec(specOf(S().car)); dress(S().car); }
   }
-  function clearRace() { schoolCar(false); dropGhost(); for (const v of rivalVis) { scene.remove(v.car); v.dispose(); } rivalVis = []; race = null; for (const b of gateBeams) b.visible = false; }
+  // the figure 8 as a mud bog (build 41): the track turns dark and wet while the mud race is on
+  function showMud() { for (const r of world.roads) if (r.mudOk && r.mesh) { r.mesh.material.color.setHex(r.mud ? 0x6b5040 : 0xffffff); r.mesh.material.emissive?.setHex(r.mud ? 0x0a0604 : 0); } }
+  function clearRace() { for (const r of world.roads) if (r.mud) { r.mud = 0; } showMud(); schoolCar(false); dropGhost(); for (const v of rivalVis) { scene.remove(v.car); v.dispose(); } rivalVis = []; race = null; for (const b of gateBeams) b.visible = false; }
   function startRace(def, level) {
     if (!def.school && !S().kid) { const own = S().cars[S().car], pr = carRating(S().car, own.up, own.tune);   // class limit (build 39)
       if (!fitsClass(def, pr)) { toast(`${limitText(def.cls)}: your ${CARS[S().car].base.name} is ${classText(pr)}`, 3.5); return; } }
     ui.close(); clearRace(); traffic.clear();
     if (def.school) { level = 1; schoolCar(true); }
-    race = new Race(world, S().easyOval ? easeOval(def) : def, car, level ?? (S().kid ? KID_LEVEL : S().level)); game.frozen = true;
+    race = new Race(world, S().easyOval ? easeOval(def) : def, car, level ?? (S().kid ? KID_LEVEL : S().level)); game.frozen = true; showMud();
     rivalVis = race.rivals.map((r) => { const v = buildCar(r.spec, { paint: PAINTS[r.paint].hex, number: r.num }); scene.add(v.car); return v; });
     { const own = def.school ? { paint: SCHOOL_PAINT_INDEX, up: [0, 0, 0, 0] } : S().cars[S().car]; rec = new GhostRecorder({ car: def.school ? SCHOOL_CAR : S().car, paint: own.paint, up: own.up.slice() }); ghost = S().ghost !== false ? loadGhost(def.id) : null; if (ghost) ghostVis = showGhost(ghost); }
     for (const v of patrolVis) v.car.visible = false;

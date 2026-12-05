@@ -282,6 +282,14 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     about 508 mph maxed (305 stock). Damage is tracked per side (`dz` f/b/l/r from the hit point): left or right damage
     pulls that way, front damage cuts power at speed, heavy damage misfires and smokes. Terrain shader: macro colour
     patches, rock streaks on steep ground and a grain bump on every map. Saves hold six-entry `up`/`has` arrays.
+  - Build 41 (Michael 2026-12-05): traffic cars were given their starting speed along `car.fwd` before the first step
+    (stale after `place()`), so many slid sideways off the road the moment they appeared; they now start along the
+    road's tangent. Speedway roads 6 to 9 (all `far`, flat dirt): a figure 8 beside the Mile 10 truck stop (two 55 m
+    lobes crossing at right angles, `fig8`; its second half is drawn 4 cm higher where it crosses), a dirt oval north
+    of Sundown Flats, and the drives out to them. Races: figure 8 (5 laps), Figure 8 Mud Bog (`mud`: the race sets
+    `road.mud`, `farSample` reports `out.mud`, wheels in mud get `MUD.mu` grip and `MUD.rr` times the rolling drag, the
+    track turns dark and throws mud), Sundown Dirt Oval (8 laps) and Sundown 15. Sundown Flats Garage at the west end of
+    town (garage index 3). The start screen lists what is new and folds the history away.
 - Sound (build 11): `src/audio.js` makes the engine, tyres, wind, siren and effects; `src/music.js` adds each region's
   music (`STYLES`: tempo, four-chord loop, lead sound; the tune comes from `tuneFor(region)`, the same every time; drums
   join while racing or chased with cargo) and background sound (wind and birds, breeze, cicadas and a hawk, waves louder

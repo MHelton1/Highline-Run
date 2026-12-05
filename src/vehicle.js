@@ -18,6 +18,8 @@ const AIR_G = 0.45;       // extra pull while all four wheels are off the ground
 // help from the body beyond what the tyres give (about 1.6 g in all on tarmac), lifting off slows the car noticeably,
 // and steering builds up faster from keys and touch.
 export const BRAKE_ASSIST = 3.6, LIFT_DRAG = 1.2, STEER_QUICK = 1.3;
+// the mud bog (build 41): grip and rolling drag on a wheel in deep mud (the figure 8 as a mud bog)
+export const MUD = { mu: 0.7, rr: 3.5 };
 export const STOP_HOLD = 0.75;   // seconds a car stopped on the brake stays put before reverse is selected
 const tmp = new Vector3(), tmp2 = new Vector3(), rel = new Vector3(), fvec = new Vector3(), vc = new Vector3(), cr = new Vector3(), at2 = new Vector3();
 const tyreCurve = (x) => { const a = Math.abs(x); return Math.sign(x) * Math.sin(1.3 * Math.atan(1.5 * a)); };
@@ -140,7 +142,7 @@ export class Vehicle {
         const comp = s.restLen + s.radius - t;
         if (comp > 0) {
           w.onGround = true; w.comp = Math.min(comp, s.restLen);
-          w.hit.set(tmp.x - up.x * t, tmp.y - up.y * t, tmp.z - up.z * t); w.n.set(q.nx, q.ny, q.nz); w.surf = q.surf;
+          w.hit.set(tmp.x - up.x * t, tmp.y - up.y * t, tmp.z - up.z * t); w.n.set(q.nx, q.ny, q.nz); w.surf = q.surf; w.mud = q.mud || 0; q.mud = 0;
           const cv = clamp((w.comp - w.prevComp) / dt, -6, 6);
           let fs = s.springK * comp + (cv > 0 ? s.dampBump : s.dampRebound) * cv;
           if (comp > s.bumpStop) fs += s.springK * 5 * (comp - s.bumpStop) + (cv > 0 ? s.dampBump * 2 * cv : 0);
@@ -169,13 +171,13 @@ export class Vehicle {
       this.pointVel(w.hit, vc);
       const vLong = vc.dot(tmp), vLat = vc.dot(tmp2);
       const hb = !w.front && input.handbrake;
-      let mu = sp.mu * s.grip * s.surfGrip[w.surf] * (w.front ? 1 : s.rearGrip) * (this.world.weatherGrip ? this.world.weatherGrip[w.surf] : 1);   // rain or snow: less grip
+      let mu = sp.mu * s.grip * s.surfGrip[w.surf] * (w.front ? 1 : s.rearGrip) * (this.world.weatherGrip ? this.world.weatherGrip[w.surf] : 1) * (w.mud ? MUD.mu : 1);   // rain or snow (or the mud bog): less grip
       // lateral
       let Fy = -mu * Nf * tyreCurve(vLat / (Math.max(Math.abs(vLong), 1.5) * sp.peak)) * (hb ? 0.5 : 1);
       // longitudinal
       const roll = clamp(vLong / 0.5, -1, 1);
       let Fx = drive * (w.front ? s.driveFront : 1 - s.driveFront) * 0.5;
-      Fx -= roll * (brk * s.brakeForce * (w.front ? s.brakeFront : 1 - s.brakeFront) * 0.5 + sp.rr * (w.surf ? s.rrLoose : 1) * Nf);
+      Fx -= roll * (brk * s.brakeForce * (w.front ? s.brakeFront : 1 - s.brakeFront) * 0.5 + sp.rr * (w.surf ? s.rrLoose : 1) * (w.mud ? MUD.rr : 1) * Nf);
       if (hb) Fx = -roll * mu * Nf * 0.95;
       const lim = mu * Nf;
       let mag = Math.hypot(Fx, Fy), over = 0;
@@ -195,7 +197,7 @@ export class Vehicle {
       fvec.copy(tmp2).multiplyScalar(Fy); at2.copy(w.hit).addScaledVector(up, s.forceLift); this.addForce(fvec, at2);
       w.spin += (hb ? 0 : vLong / s.radius + (over > 0.05 && Math.abs(drive) > 100 ? Math.sign(drive) * 25 : 0)) * dt;
     }
-    this.grounded = grounded; this.slip = slipSum / 4; this.surf = surfPick;
+    this.grounded = grounded; this.slip = slipSum / 4; this.surf = surfPick; this.mud = this.wheels.some((w) => w.onGround && w.mud);
 
     // ---- body vs ground ----
     this.impact = 0; let scraping = 0;

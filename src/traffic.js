@@ -104,7 +104,7 @@ export class Traffic {
     const kind = KINDS[Math.floor(rnd() * KINDS.length)], car = new Vehicle(w, buildSpec(kind));
     car.place(x, z, f.yaw);
     const driver = new Commuter(car, p, rt.slow, { skill: TRAFFIC.skill, vcap: (rt.fast ? TRAFFIC.vFast : TRAFFIC.vOpen) * (0.88 + rnd() * 0.17), lane, idx: pi });
-    const v0 = Math.min(driver.v[pi], rt.slow[pi] ? TRAFFIC.vTown : 99) * 0.8; car.vel.set(car.fwd.x * v0, 0, car.fwd.z * v0);
+    const v0 = Math.min(driver.v[pi], rt.slow[pi] ? TRAFFIC.vTown : 99) * 0.8; car.vel.set(f.tx * v0, 0, f.tz * v0);   // along the road (car.fwd is only brought up to date by the next step)
     const t = { id: this.nextId++, open: rt.open, car, driver, kind, paint: TRAFFIC_PAINTS[Math.floor(rnd() * TRAFFIC_PAINTS.length)] };
     this.cars.push(t);
     return t;

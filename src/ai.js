@@ -1,5 +1,5 @@
 // Path-following drivers for road races. No rendering (runs in node for tests).
-import { G } from './vehicle.js';
+import { G, MUD } from './vehicle.js';
 import { SURF_PHYS } from './terrain.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -58,7 +58,7 @@ export class Driver {
     this.pace = 1; this.stuck = 0; this.flip = 0; this.done = false; this.f = {};
     this.input = { steer: 0, throttle: 0, brake: 0, handbrake: false, analog: true };
     // how fast each point of the line can be taken: cornering grip first, then braking distance worked backwards
-    const s = car.spec, mu = SURF_PHYS[path.surf].mu * s.grip * (s.surfGrip ? s.surfGrip[path.surf] : 1) * (car.world && car.world.weatherGrip ? car.world.weatherGrip[path.surf] : 1), n = path.n;
+    const s = car.spec, mu = SURF_PHYS[path.surf].mu * s.grip * (s.surfGrip ? s.surfGrip[path.surf] : 1) * (car.world && car.world.weatherGrip ? car.world.weatherGrip[path.surf] : 1) * (path.mud ? MUD.mu : 1), n = path.n;
     const alat = mu * G * 0.78 * this.skill, brake = mu * G * (path.surf ? 0.5 : 0.62) * this.skill, v = this.v = new Float32Array(n);
     const cap = opt.vcap ?? 99;
     for (let i = 0; i < n; i++) v[i] = Math.min(cap, Math.sqrt(alat / Math.max(path.kappa[i], 1e-5)));

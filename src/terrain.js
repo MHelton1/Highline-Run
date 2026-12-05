@@ -146,6 +146,10 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   const SPEED = RG.layout === 'speedway';
   const SPW = { H0: 40, C: [-450, -350], LX: 280, R: 210, HW: 11, zM: 44, zI: -26, xI: 1000, miles: 20 };
   SPW.xE = SPW.xI + SPW.miles * 1609.34;
+  // build 41: the figure 8 north of the Mile 10 truck stop (its drive 45 m past the mile 10 sign) and the
+  // dirt oval north of Sundown Flats' roundabout (its south straight's middle level with the roundabout)
+  SPW.fig8 = { R: 55, x: SPW.xI + 10 * 1609.34 + 45 - 55 * Math.SQRT2, z: SPW.zI + 12 + 40 + 55 };
+  SPW.dirt = { L: 180, R: 55, x: SPW.xE + 55, z: SPW.zI + 195 };
   // Build 40: the speedway sits in a hot desert valley instead (inspired by the big valleys of the American
   // southwest): gently sloping gravel fans, a field of dunes to the north-east, a white salt pan to the south-west,
   // and bare brown mountains rising along the west, north and south edges (the east edge stays flat for the corridor)
@@ -300,6 +304,29 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     lay(isl, { hw: 12, surf: SURF.ASPHALT, blend: 90, name: RG.interstate, interstate: true, far: true, tex: 'interstate' });
     { const RR = 55, cx = SPW.xE + RR, rp = []; for (let k = 0; k < 172; k++) { const a = Math.PI + k / 172 * Math.PI * 2; rp.push([cx + Math.cos(a) * RR, SPW.zI - Math.sin(a) * RR]); }
       const r = resample(rp, true, 2); roads.push({ ...r, h: new Float32Array(r.n).fill(H0 + 0.3), closed: true, hw: 6, surf: SURF.ASPHALT, blend: 30, name: RG.farTown + ' roundabout', far: true, noTraffic: true }); }
+    // Build 41, both off the interstate on the flat prairie: 6 a dirt figure 8 beside the Mile 10 truck stop (two round
+    // lobes crossing at right angles, raced on dirt or as a mud bog), 7 a dirt oval north of Sundown Flats, and 8, 9 the
+    // short dirt drives out to them (from the interstate, and from the roundabout)
+    const flat = (r, extra) => { roads.push({ ...r, h: new Float32Array(r.n).fill(H0 + 0.3), far: true, noTraffic: true, surf: SURF.DIRT, ...extra }); return roads[roads.length - 1]; };
+    const F8 = SPW.fig8, OV = SPW.dirt;
+    {
+      const R8 = F8.R, d = R8 * Math.SQRT2, t = R8 / Math.SQRT2, pts = [];
+      const line = (ax, az, bx, bz) => { const m = Math.ceil(Math.hypot(bx - ax, bz - az)); for (let k = 0; k < m; k++) pts.push([F8.x + ax + (bx - ax) * k / m, F8.z + az + (bz - az) * k / m]); };
+      const arc = (cx, a0, a1) => { const m = Math.ceil(Math.abs(a1 - a0) * R8); for (let k = 0; k < m; k++) { const a = a0 + (a1 - a0) * k / m; pts.push([F8.x + cx + Math.cos(a) * R8, F8.z + Math.sin(a) * R8]); } };
+      // from the crossing up and right, clockwise round the east lobe, back through the crossing, anticlockwise round the west lobe
+      line(0, 0, t, t); arc(d, 0.75 * Math.PI, -0.75 * Math.PI); line(t, -t, -t, t); arc(-d, 0.25 * Math.PI, 1.75 * Math.PI); line(-t, -t, 0, 0);
+      flat(resample(pts, true, 2), { closed: true, hw: 6, blend: 30, name: RG.fig8, fig8: true, mudOk: true });
+    }
+    {
+      const pts = [], { x: cx, z: cz, L, R: RO } = OV;
+      const line = (ax, az, bx, bz) => { const m = Math.ceil(Math.hypot(bx - ax, bz - az)); for (let k = 0; k < m; k++) pts.push([ax + (bx - ax) * k / m, az + (bz - az) * k / m]); };
+      const arc = (ax, a0, a1) => { const m = Math.ceil(Math.abs(a1 - a0) * RO); for (let k = 0; k < m; k++) { const a = a0 + (a1 - a0) * k / m; pts.push([ax + Math.cos(a) * RO, cz + Math.sin(a) * RO]); } };
+      // anticlockwise seen from above (left turns): east along the south straight, round, west along the north one
+      line(cx - L / 2, cz - RO, cx + L / 2, cz - RO); arc(cx + L / 2, -Math.PI / 2, Math.PI / 2); line(cx + L / 2, cz + RO, cx - L / 2, cz + RO); arc(cx - L / 2, Math.PI / 2, 1.5 * Math.PI);
+      flat(resample(pts, true, 2), { closed: true, hw: 8, blend: 30, name: RG.dirtOval, dirtOval: true });
+    }
+    { const x = F8.x + F8.R * Math.SQRT2, a = [], b = []; for (let z = SPW.zI + 12; z <= F8.z - F8.R + 1; z += 2) a.push([x, z]); flat(resample(a, false, 2), { closed: false, hw: 4, blend: 20, name: RG.fig8 + ' drive' });
+      for (let z = SPW.zI + 61; z <= OV.z - OV.R + 1; z += 2) b.push([OV.x, z]); flat(resample(b, false, 2), { closed: false, hw: 4, blend: 20, name: RG.dirtOval + ' drive' }); }
     return { kApex, kEnd, kt, ft, k0, k1, pitO, tanB, acc, F0, F1, DIP, depth, zF };
   }
   // main loop road (asphalt)
@@ -417,6 +444,14 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       places.garages.push({ name: RG.truckStop, idx, side, x, z, yaw: f.yaw, bx, bz, byaw: Math.atan2(-f.lx * side, -f.lz * side), road: 4, far: true });
       places.lines.drag = { road: 4, idx: idx + 70 };
       places.truckStop = { idx, x: f.x + f.lx * side * (road.hw + 70), z: f.z + f.lz * side * (road.hw + 70), yaw: f.yaw, lx: f.lx * side, lz: f.lz * side };
+    }
+    { // Sundown Flats Garage (build 41): at the west end of town, north side, before the main street starts
+      const road = roads[4], idx = near(road, SPW.xE - 700, SPW.zI), f = frame(road, idx), side = -1;
+      const [x, z] = beside(f, side, road.hw + 11), [bx, bz] = beside(f, side, road.hw + 27);
+      places.garages.push({ name: RG.farGarage, idx, side, x, z, yaw: f.yaw, bx, bz, byaw: Math.atan2(-f.lx * side, -f.lz * side), road: 4, far: true });
+      // start lines: the figure 8 on the east lobe's south edge (by the drive in), the dirt oval mid frontstretch
+      const r6 = roads[6], r7 = roads[7], i6 = (near(r6, SPW.fig8.x + SPW.fig8.R * Math.SQRT2, SPW.fig8.z - SPW.fig8.R) + 22) % r6.n, i7 = near(r7, SPW.dirt.x, SPW.dirt.z + SPW.dirt.R);
+      places.lines.fig8 = { road: 6, idx: i6 }; places.lines.dirtOval = { road: 7, idx: i7 };
     }
     [[3, 680, SPW.zM, 1], [4, 1750, SPW.zI, -1], [4, 1300, SPW.zI, 1], [1, 0.5], [1, 0.14]].forEach(([r, a, b, sd], k) => {
       const road = roads[r], idx = b === undefined ? Math.floor(road.n * a) : near(road, a, b), f = frame(road, idx), side = sd ?? (k % 2 ? 1 : -1);
@@ -820,7 +855,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       if (out) {
         let gx = proj.tx * proj.slope, gz = proj.tz * proj.slope;
         if (t > 0) { const k = (H - proj.h) / RAMP / d; gx += (x - proj.px) * k; gz += (z - proj.pz) * k; }
-        const il = 1 / Math.hypot(gx, 1, gz); out.nx = -gx * il; out.ny = il; out.nz = -gz * il; out.surf = t < 0.5 ? road.surf : SURF.GRASS;
+        const il = 1 / Math.hypot(gx, 1, gz); out.nx = -gx * il; out.ny = il; out.nz = -gz * il; out.surf = t < 0.5 ? road.surf : SURF.GRASS; out.mud = t < 0.5 && road.mud ? 1 : 0;
       }
       return proj.h + (H - proj.h) * t;
     }
@@ -1075,6 +1110,10 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       const lat = oval.hw + 20, x = f.x - f.lx * lat, z = f.z - f.lz * lat, o = { x, z, yaw: Math.atan2(f.lx, f.lz), w: 60, d: 22, h: 16, y: world.ground(x, z) };
       W.grand.push(o); solidBox(o);
     }
+    // build 41: stands at the dirt tracks out east, facing the track (the figure 8's either side of its crossing)
+    for (const [x, z, yaw, w] of [[SPW.fig8.x, SPW.fig8.z + 50, Math.PI, 30], [SPW.fig8.x, SPW.fig8.z - 50, 0, 30], [SPW.dirt.x, SPW.dirt.z + SPW.dirt.R + 23, Math.PI, 60]]) {
+      const o = { x, z, yaw, w, d: 22, h: 16, y: SPW.H0 }; W.grand.push(o); solidBox(o);
+    }
     // The infield (build 40), laid out like a big speedway's: a paved paddock behind the pit lane with two rows of
     // team garages, a media centre, a scoring pylon, victory lane, a motorhome lot in the east end, and the track's
     // name mown into the grass. All solid except the paint.
@@ -1110,7 +1149,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     for (let k = 0; k < 14; k++) {
       const a = Math.PI + 0.42 + k / 14 * (Math.PI * 2 - 0.84), rr = 55 + 6 + 16 + rnd() * 6, w = 10 + rnd() * 6, d = 8 + rnd() * 4;
       const o = { x: xE + 55 + Math.cos(a) * (rr + d / 2), z: zI - Math.sin(a) * (rr + d / 2), yaw: Math.atan2(Math.cos(a), -Math.sin(a)) + Math.PI, w, d, h: rnd() < 0.3 ? 8 + rnd() * 3 : 3.8 + rnd() * 2, kind: 'shop', lo: H, hi: H, wall: rnd(), roof: rnd(), seed: rnd() };
-      if (Math.hypot(o.x - barn.x, o.z - barn.z) > 26 && !(Math.abs(o.x - barn.x) < 22 && o.z < zI) && free(o)) B.push(o);
+      if (Math.hypot(o.x - barn.x, o.z - barn.z) > 26 && !(Math.abs(o.x - barn.x) < 22 && o.z < zI) && !(Math.abs(o.x - (xE + 55)) < 20 && o.z > zI) && free(o)) B.push(o);   // (a gap north for the dirt oval's drive)
     }
     for (const o of B) solidBox(o);
     for (let x = xE - 600; x < xE - 20; x += 16) for (const side of [-1, 1]) town.lamps.push({ x, z: zI + side * (ist.hw + 5), y: H, yaw: side > 0 ? Math.PI : 0 });
@@ -1137,6 +1176,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       for (let k = 0; k < 2600; k++) {
         const x = HALF + 30 + r2() * (xE - HALF - 800), z = zI + (r2() < 0.5 ? -1 : 1) * (45 + r2() * 1050);
         if (noise2(x / 300 + 7, z / 300) < 0.1 + r2() * 0.25) continue;
+        if (Math.abs(x - SPW.fig8.x) < 175 && z > SPW.zI && z < SPW.fig8.z + 90) continue;   // clear of the figure 8 and its drive
         const t = { x, z, y: H, s: 0.75 + r2() * 0.9, r: r2() * 6.28 }, key = ((x + HALF) >> 4) * 4096 + ((z + HALF) >> 4);
         world.trees.push(t); if (!world.treeHash.has(key)) world.treeHash.set(key, []); world.treeHash.get(key).push(t);
       }

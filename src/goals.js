@@ -3,6 +3,7 @@
 // counters kept per region in `stats`, race results in `rank`, and the cars owned. Pure data and math (runs in node).
 import { REGIONS, REGION_IDS } from './regions.js';
 import { CARS, CAR_IDS, FIND_IDS } from './cars.js';
+const SHOW_IDS = CAR_IDS.filter((id) => !CARS[id].extra);   // the showroom cars the goal counts (build 42's rally car is extra)
 import { CRATES, BARN_CAR, AIR_GOAL, popcount } from './finds.js';
 import { CUP_NAME } from './cup.js';
 import { eventsFor, LEVELS } from './race.js';
@@ -53,12 +54,12 @@ export function regionGoals(s, region) {
 }
 
 export function garageGoals(s) {
-  const owned = Object.keys(s.cars).length, bought = CAR_IDS.filter((id) => s.cars[id]).length, found = BASE_FINDS.filter((id) => s.cars[id]).length, maxed = Object.values(s.cars).some((c) => c.up.every((v) => v >= 3)) ? 1 : 0;
+  const owned = Object.keys(s.cars).length, bought = SHOW_IDS.filter((id) => s.cars[id]).length, found = BASE_FINDS.filter((id) => s.cars[id]).length, maxed = Object.values(s.cars).some((c) => c.up.every((v) => v >= 3)) ? 1 : 0;
   const seen = REGION_IDS.filter((r) => s.stats && s.stats[r] && s.stats[r].v).length;
   const g = (id, name, need, have, pay) => ({ id: 'garage.' + id, group: 'garage', name, need, have: Math.min(need, have), pay });
   return [
     g('cars4', 'Own 4 cars', 4, owned, 5000),
-    g('cars8', `Own all ${CAR_IDS.length} cars from the showroom`, CAR_IDS.length, bought, 15000),
+    g('cars8', `Own all ${SHOW_IDS.length} cars from the showroom`, SHOW_IDS.length, bought, 15000),
     g('finds', `Find all ${BASE_FINDS.length} hidden cars`, BASE_FINDS.length, found, 10000),
     g('maxed', 'Fully upgrade a car (every part to level 3)', 1, maxed, 5000),
     g('travel', `Drive in all ${REGION_IDS.length} regions`, REGION_IDS.length, seen, 2000),

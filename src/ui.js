@@ -211,6 +211,7 @@ export function createUI(g) {
       s.kid ? el('p', { class: 'note' }, 'Kid mode is on: the rivals take it easy and the car drives itself. Turn it off in the menu for Easy, Moderate or Hard.') : seg('Difficulty', LEVELS.slice(0, 3).map((L, i) => ({ id: 'dlg-lv-' + i, text: L.name, on: i === lv, pick: () => { g.setLevel(i); offer(def, group); } }))),
       g.ghostTime(def) != null && seg('Ghost', [{ id: 'dlg-gh-1', text: 'Race my ghost', on: s.ghost !== false, pick: () => { g.setGhost(true); offer(def, group); } }, { id: 'dlg-gh-0', text: 'No ghost', on: s.ghost === false, pick: () => { g.setGhost(false); offer(def, group); } }]),
       road && el('p', { class: 'note' }, 'On the grid: ' + def.rivals.map(rivalName).join(', ') + '. You start at the back.'),
+      road && !s.kid && lv === 2 && el('p', { class: 'note', id: 'dlg-hardnote' }, 'Hard: any rival in a slower car than yours drives your car instead, with your parts. A real challenge.'),
       classNote(def, s),
       el('dl', { class: 'rows' }, rows),
       el('div', { class: 'actions' }, el('button', { id: 'dlg-go', type: 'button', class: 'btn primary', disabled: !s.kid && !fitsClass(def, numbers(s.car).pr), onclick: () => g.startRace(def) }, road ? 'Start race' : 'Start the clock'), el('button', { id: 'dlg-no', type: 'button', class: 'btn', onclick: () => g.declineRace() }, 'Not now')),

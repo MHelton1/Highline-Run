@@ -1,11 +1,19 @@
 # Highline Run: browser prototype, build 31
 
-**Play it:** https://mhelton1.github.io/Highline-Run/ (works on a phone; progress is saved in that browser).
-
-`index.html` at the top of this repository is the built game, so GitHub Pages serves it as is. After changing anything in `src/` or `template.html`, run `npm install` once, then `node build.mjs` and copy `dist/index.html` over `index.html`.
-
 Open world racing prototype. Three.js, custom car physics (no physics library), one self-contained HTML page.
-Published as the Artifact https://claude.ai/artifact/CCe1Vm1bT8vnQcpf8gMy4m with `capabilities: {db: {}, user: {}, downloads: true}` (downloads lets photo mode save pictures inside the Claude viewer).
+Published as the Artifact https://claude.ai/artifact/CCe1Vm1bT8vnQcpf8gMy4m with `capabilities: {db: {}, user: {}, downloads: true}`.
+
+## Offline and Windows builds
+
+`node build.mjs`, then `node offline/build-win.mjs` makes `dist/offline.html` (the game with the Barlow fonts built in,
+for any browser with no internet) and `dist/Highline-Run-Windows.zip` (Electron for Windows x64 with the game as its app:
+`Highline Run.exe`, its own icon and version info set with `resedit`, English locale only, about 140 MB). The Electron
+download is kept in `offline/.cache` (not in git). `xvfb-run -a node offline/test-app.cjs` runs the same app folder in
+Electron for Linux with every web request blocked and checks it starts, drives and keeps a save after a restart. The
+.exe is not code-signed, so Windows SmartScreen asks once ("More info", "Run anyway"). Saves live in
+`%APPDATA%\Highline Run`, separate from the browser versions.
+On GitHub, `.github/workflows/windows.yml` runs the same build after each push that touches the game and replaces
+the `windows` Release with the new zip (notes in `offline/RELEASE.md`); the icons in `offline/icons/` spare it a browser.
 
 ## Modules
 
@@ -290,6 +298,16 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     `road.mud`, `farSample` reports `out.mud`, wheels in mud get `MUD.mu` grip and `MUD.rr` times the rolling drag, the
     track turns dark and throws mud), Sundown Dirt Oval (8 laps) and Sundown 15. Sundown Flats Garage at the west end of
     town (garage index 3). The start screen lists what is new and folds the history away.
+  - Build 42 (Michael 2026-12-08): the figure 8 lobes are banked 16 degrees (level at the crossing) and the dirt oval
+    20 in the turns, 4 on the straights (`bankRoad`; outside higher, inside edge on the ground, `rampW` per sample is a
+    dirt berm out to the prairie, drawn as the road's skirts). `farSample` now uses `surfaceAt` (banking), keeps one
+    bucket entry per pass of a road (the figure 8 crosses itself) and re-centres its projection until it settles. The
+    drives climb onto the berm. Mud bog: `MUD.mu` 0.55, ruts (`mudRut`, `MUD_RUT` deep) in the surface, a shiny rutted
+    skin (`buildMud`), and belly drag below `MUD.depth` clearance (builds with speed). Prairie trails (roads 10 and 15,
+    with spurs at `SPW.spurs`). Stormrunner R (`storm`, $150,000, `extra`: not in the own-every-car goal), about 340 mph
+    stock and 406 on dirt maxed (`UP_EFFECT.storm`). Hard: `matchRivals` gives slower rivals the player's car, parts and
+    tuning, uncapped speed. `nitroAllowed`: nitro in a race when the player's rating is at most `NITRO_RACE` (half) of
+    the rivals' average. Races start with the car repaired. Tyre marks on sand maps are sand coloured.
 - Sound (build 11): `src/audio.js` makes the engine, tyres, wind, siren and effects; `src/music.js` adds each region's
   music (`STYLES`: tempo, four-chord loop, lead sound; the tune comes from `tuneFor(region)`, the same every time; drums
   join while racing or chased with cargo) and background sound (wind and birds, breeze, cicadas and a hawk, waves louder

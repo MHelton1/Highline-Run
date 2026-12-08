@@ -176,8 +176,10 @@ export function buildRoads(world, scene) {
       const lx = tz, lz = -tx, y = road.h[i] + 0.03 + (road.fig8 && k > cnt / 2 ? 0.04 : 0),   // (the figure 8's second lobe a hair higher where it crosses the first)
         vv = k * road.ds / 12, hw = road.hw, tilt = road.bank ? road.bank[i] * hw : 0;
       // skirtL, edgeL, edgeR, skirtR (a banked road: the left edge higher by bank x hw, the right lower)
-      pos.push(road.x[i] + lx * (hw + 1.2), y + tilt - 0.9, road.z[i] + lz * (hw + 1.2), road.x[i] + lx * hw, y + tilt, road.z[i] + lz * hw,
-        road.x[i] - lx * hw, y - tilt, road.z[i] - lz * hw, road.x[i] - lx * (hw + 1.2), y - tilt - 0.9, road.z[i] - lz * (hw + 1.2));
+      // (the banked dirt tracks, build 42: the skirts are their dirt berms, out to the prairie either side)
+      const so = road.rampW ? hw + road.rampW[i] : hw + 1.2, sl = road.rampW ? road.ground + 0.02 : y + tilt - 0.9, sr = road.rampW ? road.ground + 0.02 : y - tilt - 0.9;
+      pos.push(road.x[i] + lx * so, sl, road.z[i] + lz * so, road.x[i] + lx * hw, y + tilt, road.z[i] + lz * hw,
+        road.x[i] - lx * hw, y - tilt, road.z[i] - lz * hw, road.x[i] - lx * so, sr, road.z[i] - lz * so);
       uv.push(0.02, vv, 0, vv, 1, vv, 0.98, vv); nor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
       if (k < cnt - 1) { const b = k * 4; for (let s = 0; s < 3; s++) idx.push(b + s, b + s + 1, b + s + 4, b + s + 1, b + s + 5, b + s + 4); }
     }
@@ -187,6 +189,26 @@ export function buildRoads(world, scene) {
     const m = new THREE.Mesh(g, new THREE.MeshLambertMaterial({ map: roadTexture(road.tex || road.surf), side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: road.surf === SURF.ASPHALT ? -2 : -1, polygonOffsetUnits: -2 }));
     m.receiveShadow = true; m.frustumCulled = false; scene.add(m); road.mesh = m;
   }
+}
+
+// The mud bog (build 42): a wet, rutted skin over the figure 8 while its mud race is on, its heights taken from
+// world.sample (which has the ruts while road.mud is set), shiny so it reads as wet. Made the first time it is needed.
+export function buildMud(world, road) {
+  const N = 13, pos = [], uv = [], idx = [], cnt = road.n + 1;
+  for (let k = 0; k < cnt; k++) {
+    const i = k % road.n, p = (i - 1 + road.n) % road.n, q = (i + 1) % road.n;
+    let tx = road.x[q] - road.x[p], tz = road.z[q] - road.z[p]; const l = Math.hypot(tx, tz); tx /= l; tz /= l;
+    for (let j = 0; j < N; j++) {
+      const lat = -road.hw + 2 * road.hw * j / (N - 1), x = road.x[i] + tz * lat, z = road.z[i] - tx * lat;
+      pos.push(x, world.sample(x, z) + 0.05, z); uv.push(j / (N - 1), k * road.ds / 12);
+    }
+    if (k < cnt - 1) { const b = k * N; for (let j = 0; j < N - 1; j++) idx.push(b + j, b + j + 1, b + j + N, b + j + 1, b + j + N + 1, b + j + N); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshPhongMaterial({ map: roadTexture(road.surf), color: 0xc09e86, specular: 0x4a443a, shininess: 55, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }));
+  m.receiveShadow = true; m.frustumCulled = false;
+  return m;
 }
 
 // A shape made of fans: tiers of a fir, a boulder, a bush. Each vertex carries a shade (and an optional tint) that

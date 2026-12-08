@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { buildWorld, SURF, HALF, SIZE } from './terrain.js';
 import { Vehicle, G } from './vehicle.js';
 import { CARS, PAINTS, FIND_IDS, buildSpec, stockTune, PATROL_SPEC, carRating, classText } from './cars.js';
-import { buildTerrain, buildRoads, buildSpeedway, buildTrees, buildProps, buildSea, buildSky, buildFall, GROUND_FX, SKIES, buildSites, buildGarages, buildLines, makeBeam, buildCrates, buildBarn, buildRamps, buildTraps, buildRivers, buildBridges, buildTowns } from './scene.js';
+import { buildMud, buildTerrain, buildRoads, buildSpeedway, buildTrees, buildProps, buildSea, buildSky, buildFall, GROUND_FX, SKIES, buildSites, buildGarages, buildLines, makeBeam, buildCrates, buildBarn, buildRamps, buildTraps, buildRivers, buildBridges, buildTowns } from './scene.js';
 import { buildCar, setCarEnv, SHADE } from './carmodel.js';
 import { Game, CARGO, RIVAL_SPEC } from './jobs.js';
-import { buildRaces, Race, MEDALS, PLACES, KID_LEVEL, spotsFor, rankKey, medals, fitsClass, limitText, easeOval } from './race.js';
+import { buildRaces, Race, MEDALS, PLACES, KID_LEVEL, spotsFor, rankKey, medals, fitsClass, limitText, easeOval, matchRivals, nitroAllowed } from './race.js';
 import { Traffic, TRAFFIC } from './traffic.js';
 import { buildTests, SCHOOL_CAR, SCHOOL_PAINT_INDEX, improvePay } from './school.js';
 import { kidInput } from './kid.js';
@@ -170,7 +170,7 @@ function start(hot) {
     vis.car.updateMatrixWorld(true); const box = new THREE.Box3().setFromObject(vis.car);
     flames = [-1, 1].map((sx) => { const f = new THREE.Mesh(flameGeo, flameMat); f.add(new THREE.Mesh(coreGeo, coreMat)); f.position.set(sx * Math.min(0.34, box.max.x * 0.4), box.min.y + 0.28, box.min.z + 0.02); f.visible = false; vis.car.add(f); return f; });
   }
-  const skids = createSkids(scene);
+  const skids = createSkids(scene, world.regionDef.surfName[2] === 'Sand');
   // Put car `id` on the garage floor. numbersOnly: same car, only its parts or settings changed, so it stays where it is.
   function showCar(id, numbersOnly) {
     car.applySpec(specOf(id));
@@ -515,14 +515,27 @@ function start(hot) {
     else if (shownId === 'school') { car.applySpec(specOf(S().car)); dress(S().car); }
   }
   // the figure 8 as a mud bog (build 41): the track turns dark and wet while the mud race is on
-  function showMud() { for (const r of world.roads) if (r.mudOk && r.mesh) { r.mesh.material.color.setHex(r.mud ? 0x6b5040 : 0xffffff); r.mesh.material.emissive?.setHex(r.mud ? 0x0a0604 : 0); } }
+  let mudMesh = null;
+  function showMud() {
+    for (const r of world.roads) if (r.mudOk && r.mesh) {
+      r.mesh.material.color.setHex(r.mud ? 0x8a6c57 : 0xffffff);   // (build 42: a couple of shades lighter)
+      if (r.mud && !mudMesh) { mudMesh = buildMud(world, r); scene.add(mudMesh); }
+      if (mudMesh) mudMesh.visible = !!r.mud;
+    }
+  }
   function clearRace() { for (const r of world.roads) if (r.mud) { r.mud = 0; } showMud(); schoolCar(false); dropGhost(); for (const v of rivalVis) { scene.remove(v.car); v.dispose(); } rivalVis = []; race = null; for (const b of gateBeams) b.visible = false; }
   function startRace(def, level) {
     if (!def.school && !S().kid) { const own = S().cars[S().car], pr = carRating(S().car, own.up, own.tune);   // class limit (build 39)
       if (!fitsClass(def, pr)) { toast(`${limitText(def.cls)}: your ${CARS[S().car].base.name} is ${classText(pr)}`, 3.5); return; } }
     ui.close(); clearRace(); traffic.clear();
     if (def.school) { level = 1; schoolCar(true); }
-    race = new Race(world, S().easyOval ? easeOval(def) : def, car, level ?? (S().kid ? KID_LEVEL : S().level)); game.frozen = true; showMud();
+    const lvl = level ?? (S().kid ? KID_LEVEL : S().level), mine = S().cars[S().car];
+    if (!def.school && mine && (mine.dmg || mine.dz)) { mine.dmg = 0; delete mine.dz; store.commit(); dress(S().car); }   // every race starts undamaged (build 42)
+    let d = S().easyOval ? easeOval(def) : def;
+    if (lvl === 2 && !def.school && mine) d = matchRivals(d, S().car, mine.up, mine.tune);   // Hard: rivals as quick as the player
+    race = new Race(world, d, car, lvl); game.frozen = true; showMud();
+    race.nitro = !def.school && !S().kid && !!S().nitro && mine && nitroAllowed(d, S().car, mine.up, mine.tune);
+    if (race.nitro) { nitro.level = Math.max(nitro.level, 0.6); toast('Your car is badly outclassed here: nitro is allowed in this race', 3); }
     rivalVis = race.rivals.map((r) => { const v = buildCar(r.spec, { paint: PAINTS[r.paint].hex, number: r.num }); scene.add(v.car); return v; });
     { const own = def.school ? { paint: SCHOOL_PAINT_INDEX, up: [0, 0, 0, 0] } : S().cars[S().car]; rec = new GhostRecorder({ car: def.school ? SCHOOL_CAR : S().car, paint: own.paint, up: own.up.slice() }); ghost = S().ghost !== false ? loadGhost(def.id) : null; if (ghost) ghostVis = showGhost(ghost); }
     for (const v of patrolVis) v.car.visible = false;
@@ -1054,7 +1067,7 @@ function start(hot) {
       if (two) { duelStep(two); continue; }
       if (mode === 'roam') { const nos = nitro.step(STEP, inp.nitro, nitroOk(), car.speed); car.step(STEP, nos ? { ...inp, boost: NITRO.acc } : inp); skids.car(car, 'p', inp.handbrake); game.step(STEP); if (game.rammed > 3) { hit(game.rammed + 4); game.rammed = 0; } const th = traffic.step(STEP, car, trafficOthers()); if (th > 1.5) { if (game.job) game.damage(th * 0.7 + 3); if (th > 3) hit(th + 4); } }
       else if (mode === 'garage') { car.step(STEP, HOLD); traffic.step(STEP, car, trafficOthers()); }
-      else { car.step(STEP, race.input(inp)); skids.car(car, 'p', inp.handbrake); race.step(STEP); if (rec && race.state === 'run') rec.sample(race.clock, car.pos, car.quat); if (race.bump > 3) { hit(race.bump + 4); race.bump = 0; } }
+      else { const nos = race.nitro && race.state === 'run' && nitro.step(STEP, inp.nitro, true, car.speed); car.step(STEP, race.input(nos ? { ...inp, boost: NITRO.acc } : inp)); skids.car(car, 'p', inp.handbrake); race.step(STEP); if (rec && race.state === 'run') rec.sample(race.clock, car.pos, car.quat); if (race.bump > 3) { hit(race.bump + 4); race.bump = 0; } }
       if (car.impact > 6) hit(car.impact);
     }
     if (mode === 'roam' || mode === 'garage') { traffic.on = S().traffic !== false; traffic.update(dt, car, trafficOthers()); }

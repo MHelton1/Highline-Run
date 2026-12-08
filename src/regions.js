@@ -50,7 +50,7 @@ REGIONS.coast = {
 REGIONS.speedway = {
   name: 'Ironhorse Speedway', short: 'the speedway', seed: 59, ground: 'valley', layout: 'speedway', bonus: true,
   blurb: 'a hot desert valley round a banked 1.5 mile oval, with a salt pan, dunes and bare mountains. Out through the pit tunnel to Trackside, then 20 miles of interstate east to Sundown Flats.',
-  ring: 'Ironhorse Oval', trail: 'Ranch Road', pit: 'Pit Lane', access: 'Speedway Boulevard', interstate: 'Interstate 300', farTown: 'Sundown Flats', truckStop: 'Mile 10 Truck Stop', fig8: 'Mile 10 Figure 8', dirtOval: 'Sundown Dirt Oval', farGarage: 'Sundown Flats Garage',
+  ring: 'Ironhorse Oval', trail: 'Ranch Road', pit: 'Pit Lane', access: 'Speedway Boulevard', interstate: 'Interstate 300', farTown: 'Sundown Flats', truckStop: 'Mile 10 Truck Stop', fig8: 'Mile 10 Figure 8', dirtOval: 'Sundown Dirt Oval', farGarage: 'Sundown Flats Garage', trailN: 'North Prairie Trail', trailS: 'South Prairie Trail',
   garages: ['Trackside Garage', 'Infield Garage'], towns: ['Trackside'],
   sites: ['Feed Store', 'Grain Elevator', 'Gravel Yard', 'Cattle Pens', 'Water Tower'],
   trailSites: ['Windmill', 'Line Shack'],

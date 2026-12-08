@@ -19,7 +19,9 @@ const AIR_G = 0.45;       // extra pull while all four wheels are off the ground
 // and steering builds up faster from keys and touch.
 export const BRAKE_ASSIST = 3.6, LIFT_DRAG = 1.2, STEER_QUICK = 1.3;
 // the mud bog (build 41): grip and rolling drag on a wheel in deep mud (the figure 8 as a mud bog)
-export const MUD = { mu: 0.7, rr: 3.5 };
+// build 42: wetter (less grip), and deep: a car whose underside sits lower than `depth` drags its belly through it
+// (slowing by `belly` m/s² per metre too low, up to `bellyMax`), so a mud car wants a high ride height
+export const MUD = { mu: 0.55, rr: 3.5, depth: 0.34, belly: 18, bellyMax: 2.4 };
 export const STOP_HOLD = 0.75;   // seconds a car stopped on the brake stays put before reverse is selected
 const tmp = new Vector3(), tmp2 = new Vector3(), rel = new Vector3(), fvec = new Vector3(), vc = new Vector3(), cr = new Vector3(), at2 = new Vector3();
 const tyreCurve = (x) => { const a = Math.abs(x); return Math.sign(x) * Math.sin(1.3 * Math.atan(1.5 * a)); };
@@ -198,6 +200,10 @@ export class Vehicle {
       w.spin += (hb ? 0 : vLong / s.radius + (over > 0.05 && Math.abs(drive) > 100 ? Math.sign(drive) * 25 : 0)) * dt;
     }
     this.grounded = grounded; this.slip = slipSum / 4; this.surf = surfPick; this.mud = this.wheels.some((w) => w.onGround && w.mud);
+    if (this.mud && s.clearance < MUD.depth) {   // bellied in the mud bog
+      const vx = this.vel.x, vz = this.vel.z, sp = Math.hypot(vx, vz);
+      if (sp > 0.2) { const dv = Math.min(sp, Math.min(MUD.bellyMax, (MUD.depth - s.clearance) * MUD.belly) * Math.min(1, sp / 10) * dt); this.vel.x -= vx / sp * dv; this.vel.z -= vz / sp * dv; }   // (it builds with speed, so a low car can still crawl through)
+    }
 
     // ---- body vs ground ----
     this.impact = 0; let scraping = 0;

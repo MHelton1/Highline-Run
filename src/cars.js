@@ -163,6 +163,18 @@ CARS.hyper = {
     driveFront: 0.38, grip: 1.26, rearGrip: 1.1, surfGrip: [1, 0.88, 0.8, 0.84, 0.78], rrLoose: 1.5, stability: 3.6, tc: 1, forceLift: 0.14, tapCut: 0.66, airLevel: 7,
     cdA: 0.46, downforce: 1.1, maxSteer: 0.5, steerRate: 8 }),
 };
+// the dirt rocket (build 42): an all-wheel-drive rally car built to break 400 mph on dirt once fully upgraded (about
+// 330 stock). Sold at every garage, for a price.
+CARS.storm = {
+  price: 150000, value: 150000, paint: 6, drive: 'AWD', extra: true,   // (extra: not counted by the 'own every car' goal, which older saves may have done)
+  blurb: 'A rally car with no sense of proportion: all-wheel drive, long travel and an engine that has no business in a car this light. Fully upgraded it tops 400 mph on dirt. The prairie trails out east are long enough to find out.',
+  sound: { pitch: 1.2, sub: 0.6, bright: 1.45 },
+  base: design({ name: 'Stormrunner R', style: 'hatch', mass: 1250, size: [1.9, 4.3, 1.32], track: 1.66, wheelbase: 2.62, front: 0.5, radius: 0.36, tyreW: 0.3,
+    freq: 1.8, zb: 0.58, zr: 0.92, bump: 0.16, tuck: 0.07, arb: [0.45, 0.25], comH: 0.5, clearance: 0.3,
+    torque: 1500, peakRpm: 6800, redline: 8500, idle: 1000, band: 7400, gears: [3.0, 2.1, 1.6, 1.28, 1.06, 0.9, 0.78], reverse: 3.0, final: 2.7,
+    driveFront: 0.45, grip: 1.16, rearGrip: 1.08, surfGrip: [1, 1.18, 1.12, 1.1, 1.12], rrLoose: 0.55, stability: 3.8, tc: 1, forceLift: 0.18, tapCut: 0.66, airLevel: 7,
+    cdA: 0.5, downforce: 1.0, maxSteer: 0.54, steerRate: 8 }),
+};
 export const CAR_IDS = Object.keys(CARS).filter((id) => !CARS[id].find && !CARS[id].prize).sort((a, b) => CARS[a].price - CARS[b].price);
 export const PRIZE_IDS = Object.keys(CARS).filter((id) => CARS[id].prize);
 export const FIND_IDS = Object.keys(CARS).filter((id) => CARS[id].find);
@@ -187,11 +199,11 @@ export const UPGRADES = [
 export const UP_N = UPGRADES.length;
 // how well each kind of car takes a knock (1 = the rally hatch): trucks and wagons shrug off what would crumple a
 // light sports car, and the hypercar is the most fragile of all
-const TOUGH = { hatch: 1, buggy: 0.9, truck: 1.7, coupe: 0.85, sprint: 0.8, wagon: 1.25, trophy: 1.5, apex: 0.8, ridge: 1.6, mesa: 0.95, breeze: 0.8, endure: 0.85, champ: 1, hyper: 0.6 };
+const TOUGH = { hatch: 1, buggy: 0.9, truck: 1.7, coupe: 0.85, sprint: 0.8, wagon: 1.25, trophy: 1.5, apex: 0.8, ridge: 1.6, mesa: 0.95, breeze: 0.8, endure: 0.85, champ: 1, hyper: 0.6, storm: 1.1 };
 export const toughness = (id, up = []) => (TOUGH[id] ?? 1) * (1 + 0.3 * (up[5] || 0));
 // per car changes to how the engine and aero stages work (default: engine +9% torque a stage; aero -5% drag, +30%
 // downforce a stage). The hypercar's are tuned so a fully built one tops 500 mph on the interstate.
-const UP_EFFECT = { hyper: { eng: 0.22, drag: 0.15, down: -0.12, od: 0.1 } };
+const UP_EFFECT = { hyper: { eng: 0.22, drag: 0.15, down: -0.12, od: 0.1 }, storm: { eng: 0.155, drag: 0.06, down: -0.1, od: 0.07 } };
 export const upgradeCost = (id, track, level) => Math.round(CARS[id].value * UPGRADES[track].cost[level] / 10) * 10;
 
 export const TUNING = [

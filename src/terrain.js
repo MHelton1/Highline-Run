@@ -2,6 +2,7 @@
 export const SIZE = 4608, N = 1152, CELL = SIZE / N, HALF = SIZE / 2, V = N + 1;
 import { REGIONS } from './regions.js';
 export const SNOWLINE = 250, TREELINE = 222;
+export const MUD_RUT = 0.2;   // the mud bog's ruts: how deep (m)
 export const SURF = { ASPHALT: 0, DIRT: 1, GRASS: 2, ROCK: 3, SNOW: 4 };
 export const SURF_NAME = ['Asphalt', 'Dirt', 'Grass', 'Rock', 'Snow'];
 // grip, rolling resistance, slip angle (tan) where grip peaks
@@ -148,8 +149,11 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   SPW.xE = SPW.xI + SPW.miles * 1609.34;
   // build 41: the figure 8 north of the Mile 10 truck stop (its drive 45 m past the mile 10 sign) and the
   // dirt oval north of Sundown Flats' roundabout (its south straight's middle level with the roundabout)
-  SPW.fig8 = { R: 55, x: SPW.xI + 10 * 1609.34 + 45 - 55 * Math.SQRT2, z: SPW.zI + 12 + 40 + 55 };
+  SPW.fig8 = { R: 55, x: SPW.xI + 10 * 1609.34 + 45 - 55 * Math.SQRT2, z: SPW.zI + 12 + 70 + 55 };
   SPW.dirt = { L: 180, R: 55, x: SPW.xE + 55, z: SPW.zI + 195 };
+  // build 42: the prairie trails (north side positive), where they swing, and where the spurs join the interstate
+  SPW.spurs = [HALF + 60, SPW.xI + 5 * 1609.34 + 80, SPW.xI + 15 * 1609.34 + 80, SPW.xE - 760];
+  const trailZ = (side, x) => SPW.zI + side * ((side > 0 ? 345 : 330) + 60 * Math.sin(x / 900 + (side > 0 ? 0 : 2)) + 8 * Math.sin(x / 240 + 1));   // bends of 4 km and more: open enough for 400 mph
   // Build 40: the speedway sits in a hot desert valley instead (inspired by the big valleys of the American
   // southwest): gently sloping gravel fans, a field of dunes to the north-east, a white salt pan to the south-west,
   // and bare brown mountains rising along the west, north and south edges (the east edge stays flat for the corridor)
@@ -325,8 +329,50 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
       line(cx - L / 2, cz - RO, cx + L / 2, cz - RO); arc(cx + L / 2, -Math.PI / 2, Math.PI / 2); line(cx + L / 2, cz + RO, cx - L / 2, cz + RO); arc(cx - L / 2, Math.PI / 2, 1.5 * Math.PI);
       flat(resample(pts, true, 2), { closed: true, hw: 8, blend: 30, name: RG.dirtOval, dirtOval: true });
     }
-    { const x = F8.x + F8.R * Math.SQRT2, a = [], b = []; for (let z = SPW.zI + 12; z <= F8.z - F8.R + 1; z += 2) a.push([x, z]); flat(resample(a, false, 2), { closed: false, hw: 4, blend: 20, name: RG.fig8 + ' drive' });
-      for (let z = SPW.zI + 61; z <= OV.z - OV.R + 1; z += 2) b.push([OV.x, z]); flat(resample(b, false, 2), { closed: false, hw: 4, blend: 20, name: RG.dirtOval + ' drive' }); }
+    // Build 42: both tracks are banked like the speedway, outside higher: the figure 8's two lobes at 16 degrees (each
+    // tilted into its own turn, level where the track crosses itself), the dirt oval at 20 degrees in the turns and 4 on
+    // the straights. The inside edge sits on the ground; the outside is held up by a dirt berm (`rampW`, per sample,
+    // wide enough for a gentle slope down to the prairie)
+    const bankRoad = (road, deg, deg0, flatR) => {
+      const n = road.n, B = 6, raw = new Float32Array(n), bank = new Float32Array(n), Rref = 55;
+      let turn = 0; for (let i = 0; i < n; i++) { const a = (i + n - 1) % n, b = (i + 1) % n; const d = Math.atan2(road.x[b] - road.x[i], road.z[b] - road.z[i]) - Math.atan2(road.x[i] - road.x[a], road.z[i] - road.z[a]); turn += Math.atan2(Math.sin(d), Math.cos(d)); }
+      const way = Math.abs(turn) > 3 ? Math.sign(turn) : 0;   // a loop turning one way overall (the oval): its straights lean the same way
+      for (let i = 0; i < n; i++) {
+        const a = (i - B + n) % n, b = (i + B) % n;
+        let d = Math.atan2(road.x[b] - road.x[i], road.z[b] - road.z[i]) - Math.atan2(road.x[i] - road.x[a], road.z[i] - road.z[a]); d = Math.atan2(Math.sin(d), Math.cos(d));
+        const f = smooth((Math.abs(d) / (B * road.ds) * Rref - 0.25) / 0.55);   // 0 on a straight, 1 round a 55 m turn
+        raw[i] = -(way || Math.sign(d)) * Math.tan((deg0 + (deg - deg0) * f) * Math.PI / 180);   // turning left (yaw growing): the left side lower
+      }
+      blur(raw, 10, true, 2);
+      for (let i = 0; i < n; i++) {
+        const keep = flatR ? smooth((Math.hypot(road.x[i] - F8.x, road.z[i] - F8.z) - flatR) / 26) : 1;
+        bank[i] = raw[i] * keep; road.h[i] = H0 + 0.3 + road.hw * Math.abs(bank[i]);
+      }
+      road.bank = bank; road.rampW = new Float32Array(n);
+      for (let i = 0; i < n; i++) road.rampW[i] = Math.max(1.6, 2 * road.hw * Math.abs(bank[i]) * 2.6);
+      road.rampMax = Math.max(...road.rampW); road.banked = true; road.ground = H0;
+    };
+    bankRoad(roads[6], 16, 0, 14); bankRoad(roads[7], 20, 4, 0);
+    // the drives: straight up to the track's outside edge, climbing the last 40 m to meet it (it is up on the berm)
+    const drive = (x, z0, track, name) => {
+      let i = 0, bd = 1e18; for (let k = 0; k < track.n; k++) { const d = (track.x[k] - x) ** 2 + (track.z[k] - z0) ** 2; if (d < bd) { bd = d; i = k; } }
+      const zEnd = track.z[i] - track.hw - 0.4, hEnd = track.h[i] + track.hw * Math.abs(track.bank[i]), a = [];
+      for (let z = SPW.zI + 12; z <= zEnd; z += 2) a.push([x, z]);
+      const r = flat(resample(a, false, 2), { closed: false, hw: 4, blend: 20, name, drive: true }), L = 40 / r.ds;
+      r.rampW = new Float32Array(r.n);
+      for (let k = 0; k < r.n; k++) { const u = smooth((k - (r.n - 1 - L)) / L); r.h[k] = H0 + 0.3 + (hEnd - H0 - 0.3) * u; r.rampW[k] = Math.max(1.6, (r.h[k] - H0) * 2.6); }
+      r.rampMax = Math.max(...r.rampW); r.ground = H0;
+    };
+    drive(F8.x + F8.R * Math.SQRT2, F8.z - F8.R, roads[6], RG.fig8 + ' drive'); drive(OV.x, OV.z - OV.R, roads[7], RG.dirtOval + ' drive');
+    // Build 42: two dirt trails across the prairie either side of the interstate, from the map's edge to just short of
+    // Sundown Flats, swinging gently (long and open enough to go flat out), each joined to the interstate by short
+    // spurs at both ends and at miles 5 and 15
+    for (const side of [1, -1]) {
+      const x0 = HALF + 60, x1 = SPW.xE - 760, pts = [];
+      for (let x = x0; x <= x1; x += 6) pts.push([x, trailZ(side, x)]);
+      flat(resample(pts, false, 2), { closed: false, hw: 3.5, blend: 20, name: side > 0 ? RG.trailN : RG.trailS, prairie: true });
+      for (const x of SPW.spurs) { const a = [], zt = trailZ(side, x); for (let z = SPW.zI + side * 12; side > 0 ? z <= zt : z >= zt; z += side * 2) a.push([x, z]); flat(resample(a, false, 2), { closed: false, hw: 3.5, blend: 20, name: (side > 0 ? RG.trailN : RG.trailS) + ' spur', prairie: true }); }
+    }
     return { kApex, kEnd, kt, ft, k0, k1, pitO, tanB, acc, F0, F1, DIP, depth, zF };
   }
   // main loop road (asphalt)
@@ -829,13 +875,21 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
   const farRoads = roads.filter((q) => q.far), farIdx = new Map(), FB = 16;
   for (const road of farRoads) for (let i = 0; i < road.n; i += 1) {
     if (road.x[i] < HALF - 60) continue;
-    const r = Math.ceil((road.hw + RAMP) / FB) + 1, bx = Math.floor(road.x[i] / FB), bz = Math.floor(road.z[i] / FB);
+    const r = Math.ceil((road.hw + (road.rampMax || RAMP)) / FB) + 1, bx = Math.floor(road.x[i] / FB), bz = Math.floor(road.z[i] / FB);
     for (let a = -r; a <= r; a++) for (let c = -r; c <= r; c++) {   // each bucket keeps, per road, the sample nearest its middle
       const key = (bx + a) * 8192 + (bz + c), mx = (bx + a + 0.5) * FB, mz = (bz + c + 0.5) * FB, d = (road.x[i] - mx) ** 2 + (road.z[i] - mz) ** 2;
       let l = farIdx.get(key); if (!l) farIdx.set(key, l = []);
-      const e = l.find((q) => q[0] === road); if (!e) l.push([road, i, d]); else if (d < e[2]) { e[1] = i; e[2] = d; }
+      const near = (q) => q[0] === road && Math.min(Math.abs(q[1] - i), road.n - Math.abs(q[1] - i)) < 30;   // (the figure 8 passes a bucket twice where it crosses itself: one entry per pass)
+      const e = l.find(near); if (!e) l.push([road, i, d]); else if (d < e[2]) { e[1] = i; e[2] = d; }
     }
   }
+  // the mud bog's surface (build 42): churned ruts along the track (grooves where wheels run, about 0.2 m deep) and
+  // lumps across it, as a height below the dry surface. Uses the projection already in proj.
+  const mudRut = (road, x, z) => {
+    const lat = (x - proj.px) * proj.tz - (z - proj.pz) * proj.tx, along = (proj.i + proj.t) * road.ds;
+    let g = 0; for (const c of [-3.8, -1.9, 1.9, 3.8]) g = Math.max(g, Math.exp(-((lat - c) ** 2) / 0.18));
+    return -MUD_RUT * (0.55 * g + 0.45 * (0.5 + 0.5 * noise2(x / 1.7, z / 1.7)) + 0.12 * (1 + Math.sin(along / 1.9 + lat * 0.7)));
+  };
   const farSample = (x, z, out) => {
     const H = SPW.H0, l = farIdx.get(Math.floor(x / FB) * 8192 + Math.floor(z / FB));
     // the road whose surface is nearest wins (on a road beats on another road's verge): the roundabout over the
@@ -844,20 +898,25 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     if (l) for (const [road, s0] of l) {
       let s = s0;
       if (road.interstate) s = Math.max(road.from, Math.min(road.to - 1, Math.round((x - road.x[0]) / road.ds)));
-      const d = projectRoad(road, s, x, z);
-      if (d >= road.hw + RAMP) continue;
-      const t = d <= road.hw ? 0 : (d - road.hw) / RAMP;
+      let d = projectRoad(road, s, x, z);
+      if (!road.interstate) for (let k = 0; k < 4 && proj.i !== s; k++) { s = proj.i; d = projectRoad(road, s, x, z); }   // re-centred: a 16 m bucket's sample can be further off than the search reaches
+      const RW = road.rampW ? road.rampW[proj.i] : RAMP;
+      if (d >= road.hw + RW) continue;
+      const t = d <= road.hw ? 0 : (d - road.hw) / RW;
       if (t < bt || !best) { bt = t; best = [road, s]; }
       if (t === 0) break;
     }
     if (best) {
-      const [road, s] = best, d = projectRoad(road, s, x, z), t = d <= road.hw ? 0 : (d - road.hw) / RAMP;
+      const [road, s] = best, d = projectRoad(road, s, x, z), RW = road.rampW ? road.rampW[proj.i] : RAMP, t = d <= road.hw ? 0 : (d - road.hw) / RW;
+      const hs = surfaceAt(road, x, z), rut = t === 0 && road.mud ? mudRut(road, x, z) : 0;   // (surfaceAt: the bank, on the banked dirt tracks)
       if (out) {
         let gx = proj.tx * proj.slope, gz = proj.tz * proj.slope;
-        if (t > 0) { const k = (H - proj.h) / RAMP / d; gx += (x - proj.px) * k; gz += (z - proj.pz) * k; }
+        if (t > 0) { const k = (H - hs) / RW / d; gx += (x - proj.px) * k; gz += (z - proj.pz) * k; }
+        else if (bk) { gx += proj.tz * bk; gz -= proj.tx * bk; }
+        if (rut) { const e = 0.35; gx += (mudRut(road, x + e, z) - rut) / e; gz += (mudRut(road, x, z + e) - rut) / e; }
         const il = 1 / Math.hypot(gx, 1, gz); out.nx = -gx * il; out.ny = il; out.nz = -gz * il; out.surf = t < 0.5 ? road.surf : SURF.GRASS; out.mud = t < 0.5 && road.mud ? 1 : 0;
       }
-      return proj.h + (H - proj.h) * t;
+      return hs + rut + (H - hs) * t;
     }
     if (out) { out.nx = 0; out.ny = 1; out.nz = 0; out.surf = SURF.GRASS; }
     return H;
@@ -1177,6 +1236,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
         const x = HALF + 30 + r2() * (xE - HALF - 800), z = zI + (r2() < 0.5 ? -1 : 1) * (45 + r2() * 1050);
         if (noise2(x / 300 + 7, z / 300) < 0.1 + r2() * 0.25) continue;
         if (Math.abs(x - SPW.fig8.x) < 175 && z > SPW.zI && z < SPW.fig8.z + 90) continue;   // clear of the figure 8 and its drive
+        if (Math.abs(z - trailZ(1, x)) < 14 || Math.abs(z - trailZ(-1, x)) < 14 || SPW.spurs.some((q) => Math.abs(x - q) < 12)) continue;   // and the prairie trails
         const t = { x, z, y: H, s: 0.75 + r2() * 0.9, r: r2() * 6.28 }, key = ((x + HALF) >> 4) * 4096 + ((z + HALF) >> 4);
         world.trees.push(t); if (!world.treeHash.has(key)) world.treeHash.set(key, []); world.treeHash.get(key).push(t);
       }

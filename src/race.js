@@ -1,7 +1,7 @@
 // Races: circuits and sprints against rival cars, and an off-road time trial, each at three levels of difficulty.
 // No rendering (runs in node for tests).
 import { Vehicle, collideCars } from './vehicle.js';
-import { buildSpec, carRating, classOf, CLASSES } from './cars.js';
+import { buildSpec, carRating, classOf, CLASSES, measure, rate } from './cars.js';
 import { makePath, Driver, Tracker } from './ai.js';
 import { REGIONS } from './regions.js';
 
@@ -90,6 +90,25 @@ export function classLimit(d) {
 // can this car (rating pr) enter? null limit: any car
 export const fitsClass = (d, pr) => d.cls == null || classOf(pr) <= d.cls;
 export const limitText = (cls) => (cls == null ? 'Any car' : `Class ${CLASSES[cls][0]} or lower (rating up to ${CLASSES[cls][1]})`);
+
+// Hard (build 42): every rival whose car is slower than the player's (by rating) drives the player's own car instead,
+// with the same parts and tuning, free to use its top speed, so the field is at least as quick as the player; rivals in
+// quicker cars keep them. On top of that Hard's own skill and speed lift applies.
+export function matchRivals(def, id, up, tune) {
+  if (!def.rivals || !def.rivals.length || def.school) return def;
+  const pr = carRating(id, up, tune), sp = buildSpec(id, up, tune), top = measure(sp, 45).top, dirt = !/tarmac/.test(def.tag || '');
+  // (off tarmac a rival also keeps its car when that car is the better off-roader: the rating only measures tarmac pace)
+  const off = (spec) => rate(spec).offroad, myOff = dirt ? off(sp) : 0;
+  const keep = (r) => carRating(r.car, r.up || [0, 0, 0, 0, 0, 0]) >= pr || (dirt && off(buildSpec(r.car, r.up)) >= myOff);
+  return { ...def, matched: true, rivals: def.rivals.map((r) => (keep(r) ? r : { ...r, car: id, up: up.slice(), tune: { ...tune }, vcap: Math.max(r.vcap, top * 0.97) })) };
+}
+// Nitro in a race (build 42): allowed only when the player's car rates at most NITRO_RACE of the rivals' average
+export const NITRO_RACE = 0.5;
+export function nitroAllowed(def, id, up, tune) {
+  if (!def.rivals || !def.rivals.length) return false;
+  const avg = def.rivals.reduce((a, r) => a + carRating(r.car, r.up || [0, 0, 0, 0, 0, 0], r.tune), 0) / def.rivals.length;
+  return carRating(id, up, tune) <= avg * NITRO_RACE;
+}
 
 // the speedway's 'easier rivals' switch (build 39, on by default): the oval races' rivals run slower and a little more
 // carefully, so an ordinary car driven well can win. Off, they run at the pace the events were first set at.
@@ -222,9 +241,9 @@ export class Race {
       const slot = (k) => { if (def.drag) { const f = p.at(def.startIdx - Math.round(6 / p.ds)), lat = def.drag[k]; return { back: 6, f, lat, x: f.x + f.tz * lat, z: f.z - f.tx * lat }; }
         const back = 7 + 8 * k, f = p.at(def.startIdx - Math.round(back / p.ds)), lat = (k % 2 ? -1 : 1) * Math.min(2.3, p.hw - 1.7); return { back, f, lat, x: f.x + f.tz * lat, z: f.z - f.tx * lat }; };
       this.rivals = def.rivals.map((r, k) => {
-        const spec = buildSpec(r.car, r.up), car = new Vehicle(world, spec), s = slot(k);
+        const spec = buildSpec(r.car, r.up, r.tune), car = new Vehicle(world, spec), s = slot(k);
         car.place(s.x, s.z, s.f.yaw);
-        return { ...r, spec, car, time: null, driver: new Driver(car, p, { skill: r.skill * lv.skill, vcap: Math.min(r.vcap * lv.vcap, lv.cap ? Math.min(lv.cap, def.kidCap ?? 99) : 99), lane: s.lat, idx: s.f.i, prog: -s.back }) };
+        return { ...r, spec, car, time: null, driver: new Driver(car, p, { skill: r.skill * lv.skill, vcap: Math.min(r.vcap * lv.vcap, lv.cap ? Math.min(lv.cap, def.kidCap ?? 99) : def.matched ? 999 : 99), lane: s.lat, idx: s.f.i, prog: -s.back }) };
       });
       const s = slot(this.rivals.length);
       player.place(s.x, s.z, s.f.yaw);

@@ -6,7 +6,9 @@ import * as THREE from 'three';
 export const SKID = { n: 6000, width: 0.26, minSlip: 0.32, step: 0.45, track: 1.0, lift: 0.035 };
 const COL = { 0: [0.02, 0.02, 0.025], 1: [0.12, 0.07, 0.035], 2: [0.035, 0.06, 0.015], 3: [0.08, 0.072, 0.06], 4: [0.36, 0.4, 0.46] };   // by surface (linear colour: small numbers are already mid tones on screen)
 
-export function createSkids(scene) {
+// on a map whose 'grass' is sand (the desert, the speedway; build 42), its marks are darker sand, not green
+const SAND = [0.1, 0.075, 0.045];
+export function createSkids(scene, sandy = false) {
   const N = SKID.n, pos = new Float32Array(N * 4 * 3), col = new Float32Array(N * 4 * 3), idx = new Uint32Array(N * 6);
   for (let i = 0; i < N; i++) { const v = i * 4, o = i * 6; idx[o] = v; idx[o + 1] = v + 2; idx[o + 2] = v + 1; idx[o + 3] = v + 1; idx[o + 4] = v + 2; idx[o + 5] = v + 3; }
   const geo = new THREE.BufferGeometry();
@@ -25,7 +27,7 @@ export function createSkids(scene) {
     const d = Math.hypot(p.x - prev.x, p.z - prev.z);
     if (d < step) return;
     if (d > 4) { last.set(key, { x: p.x, y, z: p.z, lx: sx, lz: sz }); return; }   // jumped (reset or teleport): start again
-    const v = next * 4 * 3, c = COL[surf] || COL[0];
+    const v = next * 4 * 3, c = surf === 2 && sandy ? SAND : COL[surf] || COL[0];
     pos.set([prev.x + prev.lx * hw, prev.y, prev.z + prev.lz * hw, prev.x - prev.lx * hw, prev.y, prev.z - prev.lz * hw, p.x + sx * hw, y, p.z + sz * hw, p.x - sx * hw, y, p.z - sz * hw], v);
     for (let k = 0; k < 4; k++) col.set(c, v + k * 3);
     lo = Math.min(lo, next); hi = Math.max(hi, next);

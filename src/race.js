@@ -103,7 +103,7 @@ export function matchRivals(def, id, up, tune) {
   return { ...def, matched: true, rivals: def.rivals.map((r) => (keep(r) ? r : { ...r, car: id, up: up.slice(), tune: { ...tune }, vcap: Math.max(r.vcap, top * 0.97) })) };
 }
 // Nitro in a race (build 42): allowed only when the player's car rates at most NITRO_RACE of the rivals' average
-export const NITRO_RACE = 0.5;
+export const NITRO_RACE = 0.8;   // build 42.1: was 0.5 (half), too rare; now 20% or more behind (Michael 2026-12-09)
 export function nitroAllowed(def, id, up, tune) {
   if (!def.rivals || !def.rivals.length) return false;
   const avg = def.rivals.reduce((a, r) => a + carRating(r.car, r.up || [0, 0, 0, 0, 0, 0], r.tune), 0) / def.rivals.length;

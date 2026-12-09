@@ -535,7 +535,7 @@ function start(hot) {
     if (lvl === 2 && !def.school && mine) d = matchRivals(d, S().car, mine.up, mine.tune);   // Hard: rivals as quick as the player
     race = new Race(world, d, car, lvl); game.frozen = true; showMud();
     race.nitro = !def.school && !S().kid && !!S().nitro && mine && nitroAllowed(d, S().car, mine.up, mine.tune);
-    if (race.nitro) { nitro.level = Math.max(nitro.level, 0.6); toast('Your car is badly outclassed here: nitro is allowed in this race', 3); }
+    if (race.nitro) { nitro.level = Math.max(nitro.level, 0.6); toast('Your car is outclassed here: nitro is allowed in this race', 3); }
     rivalVis = race.rivals.map((r) => { const v = buildCar(r.spec, { paint: PAINTS[r.paint].hex, number: r.num }); scene.add(v.car); return v; });
     { const own = def.school ? { paint: SCHOOL_PAINT_INDEX, up: [0, 0, 0, 0] } : S().cars[S().car]; rec = new GhostRecorder({ car: def.school ? SCHOOL_CAR : S().car, paint: own.paint, up: own.up.slice() }); ghost = S().ghost !== false ? loadGhost(def.id) : null; if (ghost) ghostVis = showGhost(ghost); }
     for (const v of patrolVis) v.car.visible = false;

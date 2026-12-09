@@ -306,8 +306,8 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     skin (`buildMud`), and belly drag below `MUD.depth` clearance (builds with speed). Prairie trails (roads 10 and 15,
     with spurs at `SPW.spurs`). Stormrunner R (`storm`, $150,000, `extra`: not in the own-every-car goal), about 340 mph
     stock and 406 on dirt maxed (`UP_EFFECT.storm`). Hard: `matchRivals` gives slower rivals the player's car, parts and
-    tuning, uncapped speed. `nitroAllowed`: nitro in a race when the player's rating is at most `NITRO_RACE` (half) of
-    the rivals' average. Races start with the car repaired. Tyre marks on sand maps are sand coloured.
+    tuning, uncapped speed. `nitroAllowed`: nitro in a race when the player's rating is at most `NITRO_RACE` of the rivals'
+    average (0.5 in 42, 0.8 since 42.1: 20% or more behind). Races start with the car repaired. Tyre marks on sand maps are sand coloured.
 - Sound (build 11): `src/audio.js` makes the engine, tyres, wind, siren and effects; `src/music.js` adds each region's
   music (`STYLES`: tempo, four-chord loop, lead sound; the tune comes from `tuneFor(region)`, the same every time; drums
   join while racing or chased with cargo) and background sound (wind and birds, breeze, cicadas and a hawk, waves louder

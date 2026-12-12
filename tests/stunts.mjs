@@ -24,7 +24,7 @@ const h = new DriftMeter(); h.step(1 / 60, { speed: 5, angle: 0.6, grounded: 4, 
 for (let t = 0; t < 1; t += 1 / 60) h.step(1 / 60, { speed: 20, angle: 0.6, grounded: 4, impact: 0 });
 for (let t = 0; t < 2; t += 1 / 60) assert.equal(h.step(1 / 60, { speed: 20, angle: 0, grounded: 0, impact: 0 }), null); assert.ok(h.on);
 // pay
-assert.equal(trapPay(40), 0); assert.equal(trapPay(100), 500); assert.equal(driftPay(1e9), 5000);
+assert.equal(trapPay(40), 0); assert.equal(trapPay(100), 500); assert.equal(driftPay(1e9), 400);
 // traps in the real world: three, on tarmac, far apart, crossing works
 const world = buildWorld(region), traps = placeTraps(world, world.places.garages);
 assert.equal(traps.length, TRAPS, 'traps ' + traps.length);

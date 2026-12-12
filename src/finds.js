@@ -9,7 +9,7 @@ export const CRATES = 12, CRATE_PAY = 250, CRATE_R = 4.5, BARN_R = 9;
 export const BARN_CAR = { mountain: 'ridge', desert: 'mesa', coast: 'breeze', speedway: 'endure' };
 // air time: pays on landing after this long off the ground (outside races), and a goal for a really long one
 export const AIR_MIN = 0.9, AIR_GOAL = 2;
-export const airPay = (t) => (t < AIR_MIN ? 0 : Math.round(t * t * 80 / 10) * 10);
+export const airPay = (t) => (t < AIR_MIN ? 0 : Math.round(t * t * 25 / 5) * 5);   // build 43: was t² × 80, repeatable ramp jumps out-earned cargo
 
 // A kicker ramp, in its own frame: u runs from the foot (0) up to the lip (len), v across. A curved face (gentle at
 // the foot, about 20 degrees at the lip), a short flat top, a slope down the back, and bevelled sides.

@@ -135,6 +135,9 @@ body.kid #kidchip { display: inline-block; }
 .btn:focus-visible, .caritem:focus-visible, .sw:focus-visible, .tabs button:focus-visible, #menubtn:focus-visible, #prompt:focus-visible, #go:focus-visible { outline: 3px solid var(--paper); outline-offset: 2px; }
 input[type="range"] { width: 100%; margin: 0; accent-color: var(--amber); touch-action: pan-y; }
 input[type="range"]:focus-visible { outline: 3px solid var(--paper); outline-offset: 4px; border-radius: 4px; }
+body.padnav button:focus, body.padnav input:focus, body.padnav .caritem:focus, body.padnav .slot:focus { outline: 3px solid var(--amber) !important; outline-offset: 2px; box-shadow: 0 0 0 7px rgba(242, 179, 61, .35), 0 0 18px rgba(242, 179, 61, .55); position: relative; z-index: 1; }
+body.padnav .btn.primary:focus { outline-color: var(--paper) !important; }
+body.padnav .tabs button:focus:not([aria-selected="true"]) { color: var(--paper); background: rgba(242, 179, 61, .22); }
 
 /* ---- title screen ---- */
 #start { position: absolute; inset: 0; display: grid; place-items: center; overflow: auto; padding-block: 20px; padding-left: var(--gl); padding-right: var(--gr);
@@ -402,19 +405,18 @@ body.duo .hud > :not(#toast) { visibility: hidden; } body.duo #touch, body.duo #
       <h1>Highline <em>Run</em></h1>
       <p class="intro">Open-world driving across three maps and a bonus speedway. Run cargo past the patrols, buy and tune cars at the garages, race, and hunt for hidden finds.</p>
       <section class="news card" aria-labelledby="news-h">
-        <h2 id="news-h"><span class="lbl">New in build 42.1</span></h2>
+        <h2 id="news-h"><span class="lbl">New in build 43</span></h2>
         <ul>
-          <li>The figure 8 and the Sundown dirt oval are banked now, with dirt berms</li>
-          <li>Wetter, rutted mud bog: raise the ride height or drag your belly</li>
-          <li>Stormrunner R rally car: over 400 mph on dirt fully upgraded</li>
-          <li>Prairie trails beside the interstate, 19 miles each side</li>
-          <li>Hard races put rivals in a car at least as quick as yours; damage resets at the start</li>
-          <li>Nitro is allowed in a race when your car rates 20% or more below the rivals (was 50%)</li>
+          <li>Every town building has a proper roof now, and the garages too</li>
+          <li>With a controller or keys, the highlighted button and tab glow amber in every menu</li>
+          <li>No more roadside posts standing in junctions and pull-outs</li>
+          <li>Cargo runs pay about twice as much; drifting and jumps pay much less</li>
         </ul>
       </section>
       <details class="news card">
         <summary>Earlier updates</summary>
         <ul>
+          <li><b>42</b> Banked figure 8 and dirt oval, rutted mud bog, prairie trails, the Stormrunner R, tougher Hard rivals, nitro when outclassed</li>
           <li><b>41</b> Dirt figure 8 and mud bog, Sundown dirt oval, a garage in Sundown Flats, traffic keeps to the roads</li>
           <li><b>40</b> Aero and body upgrades (the Zenith 300 tops 500 mph), damage by where you hit, a full speedway infield, a Death Valley desert, better ground everywhere</li>
           <li><b>38 to 39</b> Ironhorse Speedway and the Zenith 300 for clearing every goal, car classes, crash damage, interstate extras and drag races</li>

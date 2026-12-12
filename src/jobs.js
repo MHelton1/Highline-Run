@@ -236,7 +236,7 @@ export class Game {
     const K = CARGO[kind], c = this.sites.filter((s) => s !== from && Math.hypot(s.x - from.x, s.z - from.z) > 700 && !(K.rival && s.outer));
     const to = c[(Math.random() * c.length) | 0], dist = Math.hypot(to.x - from.x, to.z - from.z);
     const wild = to.wild || from.wild, time = Math.round((dist * 1.45 / (wild ? 16 : 21) + 20) * K.time * (this.kid ? KID.time : 1) * (to.outer || from.outer ? 1.25 : 1));   // the outer loop's pickups are further round by road
-    const pay = Math.round((250 + dist * 0.75) * (wild ? 1.35 : 1) * K.pay * (this.player.spec.payBonus || 1) / 10) * 10;
+    const pay = Math.round((400 + dist * 1.5) * (wild ? 1.35 : 1) * K.pay * (this.player.spec.payBonus || 1) / 10) * 10;
     this.job = { from, to, pay, time, left: time, cond: 1, dist, kind };
     if (K.rival) this.rival = new Rival(this.world, from, to, time * RIVAL_DUE);
     this.offers = []; this.kinds.clear(); this.dwell = 0; this.emit('pickup', { job: this.job });
@@ -250,7 +250,7 @@ export class Game {
   }
   endJob(ok, why) {
     const j = this.job; this.job = null; this.bust = 0; this.rival = null; this.clearExtras(); this.chaseT = 0;
-    if (ok) { const bonus = Math.round(j.left * 2 / 10) * 10, total = Math.round(j.pay * j.cond / 10) * 10 + bonus; this.bank.cash += total; this.bank.runs++; this.emit('delivered', { total, bonus, cond: j.cond, name: j.to.name, kind: j.kind }); }
+    if (ok) { const bonus = Math.round(j.left * 4 / 10) * 10, total = Math.round(j.pay * j.cond / 10) * 10 + bonus; this.bank.cash += total; this.bank.runs++; this.emit('delivered', { total, bonus, cond: j.cond, name: j.to.name, kind: j.kind }); }
     else if (why === 'bust') { const fine = Math.min(this.bank.cash, 150); this.bank.cash -= fine; this.emit('busted', { fine }); }
     else if (why === 'broken') this.emit('broken', {});
     else if (why === 'beaten') this.emit('beaten', { name: j.to.name });

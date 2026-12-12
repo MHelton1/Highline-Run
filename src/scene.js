@@ -352,17 +352,37 @@ export function buildProps(world, scene, amount = 1) {
   }
   // marker posts down both verges of the paved road, stakes along the trail
   const b = parts(), white = lam(0xe9e6da), band = lam(0x16181b), red = new THREE.MeshBasicMaterial({ color: 0xd8402a }), stake = lam(0x6d5038);
-  for (const road of world.roads) {
+  // (build 43) a post that would stand on another road, or on this one where it loops back past itself, is left out:
+  // at junctions the verge posts of one road used to stand in the mouth of the other
+  const G = 32, grid = new Map(), gk = (x, z) => Math.floor(x / G) + ':' + Math.floor(z / G);
+  world.roads.forEach((road, r) => { for (let i = road.from; i <= road.to; i++) { const k = gk(road.x[i], road.z[i]); let l = grid.get(k); if (!l) grid.set(k, l = []); l.push(r, i); } });
+  const onRoad = (x, z, own, at) => {
+    const cx = Math.floor(x / G), cz = Math.floor(z / G);
+    for (let a = -1; a <= 1; a++) for (let c = -1; c <= 1; c++) {
+      const l = grid.get((cx + a) + ':' + (cz + c)); if (!l) continue;
+      for (let n = 0; n < l.length; n += 2) {
+        const r = l[n], i = l[n + 1], road = world.roads[r];
+        if (r === own) { const di = Math.abs(i - at); if (Math.min(di, road.closed ? road.n - di : di) * road.ds < 60) continue; }
+        const j = i < road.to ? i + 1 : road.closed ? (i + 1) % road.n : i - 1, ex = road.x[j] - road.x[i], ez = road.z[j] - road.z[i], L2 = ex * ex + ez * ez || 1;
+        const t = Math.max(0, Math.min(1, ((x - road.x[i]) * ex + (z - road.z[i]) * ez) / L2)), dx = x - road.x[i] - ex * t, dz = z - road.z[i] - ez * t;
+        if (dx * dx + dz * dz < (road.hw + 2.5) ** 2) return true;
+      }
+    }
+    return false;
+  };
+  world.roads.forEach((road, r) => {
     const paved = road.surf === SURF.ASPHALT, every = Math.round((paved ? 36 : 60) / road.ds);
     for (let i = road.from + (every >> 1); i <= road.to - 2; i += every) {
       const j = Math.min(road.to, i + 1), tx = road.x[j] - road.x[i], tz = road.z[j] - road.z[i], l = Math.hypot(tx, tz) || 1, lx = tz / l, lz = -tx / l, yaw = Math.atan2(tx, tz);
       for (const side of paved ? [1, -1] : [(i / every) & 1 ? 1 : -1]) {
-        const off = road.hw + (paved ? 1.5 : 1.1), x = road.x[i] + lx * side * off, z = road.z[i] + lz * side * off; b.origin(x, world.sample(x, z), z, yaw);
+        const off = road.hw + (paved ? 1.5 : 1.1), x = road.x[i] + lx * side * off, z = road.z[i] + lz * side * off;
+        if (onRoad(x, z, r, i) || (world.shoulderAt && world.shoulderAt(r, road, i, x, z) > 0.5)) continue;
+        b.origin(x, world.sample(x, z), z, yaw);
         if (paved) { b.box(0.12, 1.05, 0.05, white, 0, 0.5, 0); b.box(0.125, 0.2, 0.055, band, 0, 0.82, 0); b.box(0.07, 0.11, 0.06, red, 0, 0.82, 0); }
         else b.box(0.1, 0.8, 0.1, stake, 0, 0.36, 0, [0.6, 0.6]);
       }
     }
-  }
+  });
   b.origin(0, 0, 0, 0); b.into(scene, false, false);
   return near;
 }
@@ -491,10 +511,10 @@ const TOWN_STYLE = {
   valley: { walls: [0xd9c7a4, 0xe8e2d4, 0xc98f62, 0xb5a78f, 0xe2d2b0], roofs: [0x6b6f74, 0x9a5236, 0x7b6a58], pitch: 0.18, plinth: 0x9a8a72 },
   plains: { walls: [0xa8553a, 0xe8e2d4, 0xc9a77c, 0x8f4a34, 0xd8cfb8], roofs: [0x6b6f74, 0x8a4a32, 0x4b5560], pitch: 0.35, plinth: 0x8e8577 },
 };
-function gable(w, d, rh, over = 0.35) {   // a roof: ridge along x, eaves overhanging by `over`
-  const x = w / 2 + over, z = d / 2 + over, p = [];
+function gable(w, d, rh, over = 0.35, hip = false) {   // a roof: ridge along x, eaves overhanging by `over`; hip: sloped ends too
+  const x = w / 2 + over, z = d / 2 + over, p = [], rx = hip ? Math.max(0, x - z) : x;
   const tri = (a, b, c) => p.push(...a, ...b, ...c), quad = (a, b, c, e) => { tri(a, b, c); tri(a, c, e); };
-  const A = [-x, 0, z], B = [x, 0, z], C = [x, rh, 0], D = [-x, rh, 0], E = [-x, 0, -z], F = [x, 0, -z];
+  const A = [-x, 0, z], B = [x, 0, z], C = [rx, rh, 0], D = [-rx, rh, 0], E = [-x, 0, -z], F = [x, 0, -z];
   quad(A, B, C, D); quad(F, E, D, C); tri(E, A, D); tri(B, F, C); quad(E, F, B, A);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); g.computeVertexNormals(); return g;
 }
@@ -510,9 +530,12 @@ export function buildTowns(world, scene) {
       b.origin(o.x, 0, o.z, o.yaw);
       b.box(o.w + 0.3, y0 - o.lo + 0.8, o.d + 0.3, M(st.plinth), 0, (y0 + o.lo - 0.8) / 2 + 0.05, 0);
       b.box(o.w, o.h, o.d, wall, 0, y0 + o.h / 2, 0);
-      const flat = !st.pitch || o.kind === 'shop' || o.kind === 'tall';
-      if (flat) { b.box(o.w + 0.25, 0.5, o.d + 0.25, roof, 0, y0 + o.h + 0.2, 0); }
-      else b.add(gable(o.w, o.d, Math.min(o.d, 9) * st.pitch * 0.5), roof, 0, y0 + o.h, 0);
+      // every building shows a roof from the street (build 43: flat tops read as roofless): houses and sheds a gable,
+      // shops a low gable behind a cornice, tall blocks a hipped roof above theirs; flat-roofed regions get a low pitch
+      const pitch = Math.max(st.pitch, 0.32), rh = Math.min(o.d, 9) * 0.5;
+      if (o.kind === 'shop') { b.box(o.w + 0.25, 0.4, o.d + 0.25, roof, 0, y0 + o.h + 0.15, 0); b.add(gable(o.w, o.d, rh * Math.min(pitch, 0.4), 0.2), roof, 0, y0 + o.h + 0.35, 0); }
+      else if (o.kind === 'tall') b.add(gable(o.w + 0.4, o.d + 0.4, rh * Math.min(pitch, 0.6), 0.3, true), roof, 0, y0 + o.h + 0.7, 0);
+      else b.add(gable(o.w, o.d, rh * pitch), roof, 0, y0 + o.h, 0);
       const front = o.d / 2 + 0.04, floors = Math.max(1, Math.round(o.h / 3)), cols = Math.max(1, Math.floor(o.w / 2.8));
       for (let f = 0; f < floors; f++) for (let c = 0; c < cols; c++) {
         const x = (c + 0.5) / cols * o.w - o.w / 2, yy = y0 + 1.6 + f * 2.9;
@@ -526,7 +549,7 @@ export function buildTowns(world, scene) {
         b.box(o.w * 0.9, 0.12, 1.6, M(awnings[Math.floor(o.seed * awnings.length)]), 0, y0 + 2.9, front + 0.8, null, 0.18, 0, 0);
         b.box(o.w * 0.7, 0.7, 0.12, M(awnings[Math.floor(o.seed * 7) % awnings.length]), 0, y0 + o.h - 0.5, front + 0.02);
       }
-      if (o.kind === 'tall' && st.pitch) b.box(o.w + 0.4, 0.3, o.d + 0.4, roof, 0, y0 + o.h + 0.55, 0);
+      if (o.kind === 'tall') b.box(o.w + 0.4, 0.75, o.d + 0.4, roof, 0, y0 + o.h + 0.33, 0);
     }
     for (const l of t.lamps) {
       b.origin(l.x, l.y, l.z, l.yaw);
@@ -647,6 +670,7 @@ export function buildGarages(garages, scene) {
     b.origin(g.bx, g.by - 0.3, g.bz, g.byaw);
     b.box(20, 4.6, 9, wall, 0, 2.3, 0);
     b.box(21, 0.35, 10.2, roof, 0, 4.78, 0.2);
+    b.add(gable(20.6, 9.8, 1.5, 0.2), roof, 0, 4.95, 0.2);                       // (build 43) a low pitched roof on top
     b.box(20.1, 1.25, 0.25, blue, 0, 4.0, 4.5);                                   // sign band
     for (const [x, open] of [[-6.4, false], [0, true], [6.4, false]]) {
       b.box(4.9, 3.25, 0.2, dark, x, 1.62, 4.46);

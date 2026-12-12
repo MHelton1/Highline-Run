@@ -4,6 +4,13 @@ import { defaultBinds, pressMap, styleOf, menuButtons } from './binds.js';
 export function createInput(touchRoot, canvas) {
   const keys = new Set(), touch = { left: 0, right: 0, gas: 0, brake: 0, hand: 0, nitro: 0 };
   const state = { steer: 0, throttle: 0, brake: 0, handbrake: false, nitro: false, analog: false, pad: false };
+  // menus driven by keys or a controller: the body gets the class 'padnav', which draws a bold ring round the focused
+  // button (build 43; the browser's own focus ring is hidden after a programmatic focus that follows a tap or click)
+  const navOn = (on) => { if (typeof document !== 'undefined' && document.body) document.body.classList.toggle('padnav', on); }, padNav = () => navOn(true);
+  if (typeof window !== 'undefined' && window.addEventListener) {
+    window.addEventListener('keydown', () => navOn(true), true);
+    window.addEventListener('pointerdown', () => navOn(false), true);
+  }
   const held = new Set(), listeners = {};
   let menu = false, navDir = '', navT = 0;
   const fire = (name, a, b) => { if (listeners[name]) listeners[name](a, b); };
@@ -189,14 +196,14 @@ export function createInput(touchRoot, canvas) {
       for (let i = 0; i < gp.buttons.length && i < 32; i++) {       // act on a fresh press only, so a button held while a menu opens does nothing there
         if (b(i) <= 0.5) { held.delete(i); continue; }
         if (held.has(i)) continue;
-        held.add(i);
+        held.add(i); padNav();
         if (map[i]) fire(map[i]); else if (menu && (i === 4 || i === 5)) fire('tab', i === 4 ? -1 : 1);
       }
       if (menu) {
         const sx = gp.axes[0] || 0, sy = gp.axes[1] || 0;
         const dx = b(14) > 0.5 || sx < -0.6 ? -1 : b(15) > 0.5 || sx > 0.6 ? 1 : 0, dy = b(12) > 0.5 || sy < -0.6 ? -1 : b(13) > 0.5 || sy > 0.6 ? 1 : 0, dir = dx + ',' + dy;
         if (!dx && !dy) navDir = '';
-        else if (dir !== navDir) { navDir = dir; navT = now + 380; fire('nav', dx, dy); }
+        else if (dir !== navDir) { navDir = dir; navT = now + 380; padNav(); fire('nav', dx, dy); }
         else if (now > navT) { navT = now + 130; fire('nav', dx, dy); }
       } else {
         const sx = dz(gp.axes[0] || 0);

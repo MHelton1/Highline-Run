@@ -298,6 +298,12 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     `road.mud`, `farSample` reports `out.mud`, wheels in mud get `MUD.mu` grip and `MUD.rr` times the rolling drag, the
     track turns dark and throws mud), Sundown Dirt Oval (8 laps) and Sundown 15. Sundown Flats Garage at the west end of
     town (garage index 3). The start screen lists what is new and folds the history away.
+  - Build 43 (Michael 2026-12-12): town buildings all get pitched roofs (shops a low gable behind a cornice, tall
+    blocks a hipped roof, flat-roof regions a 0.32 minimum pitch) and the garages a low gable. Menus: keys or a
+    controller add the body class `padnav` (input.js), which draws an amber ring round the focused control; a tap or
+    click removes it. Verge marker posts are left out where they would stand on another road (or the same road looping
+    back) or in a pull-out (`world.shoulderAt`). Money: cargo pay `400 + 1.5 × distance` (was 250 + 0.75) and
+    `4 × seconds left` bonus (was 2); drift pay 0.012 a point, $400 cap (was 0.25, $5,000); jump pay t² × 25 (was 80).
   - Build 42 (Michael 2026-12-08): the figure 8 lobes are banked 16 degrees (level at the crossing) and the dirt oval
     20 in the turns, 4 on the straights (`bankRoad`; outside higher, inside edge on the ground, `rampW` per sample is a
     dirt berm out to the prairie, drawn as the road's skirts). `farSample` now uses `surfaceAt` (banking), keeps one

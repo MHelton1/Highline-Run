@@ -2,7 +2,7 @@
 // A drift chain builds while the car slides sideways at speed and pays when it ends cleanly; a crash loses it.
 // Speed traps are cameras beside fast stretches of tarmac that clock the car as it passes; a new best pays.
 
-export const DRIFT = { minSpeed: 9, minAngle: 0.18, maxAngle: 1.45, grace: 0.7, step: 1.6, maxMult: 4, minScore: 150, crash: 5.5, payRate: 0.25 };
+export const DRIFT = { minSpeed: 9, minAngle: 0.18, maxAngle: 1.45, grace: 0.7, step: 1.6, maxMult: 4, minScore: 150, crash: 5.5, payRate: 0.012, payCap: 400 };   // build 43: pay was 0.25 a point up to $5,000, far more than cargo runs
 export const TRAPS = 3, TRAP_R = 11, TRAP_MIN_MPH = 50, TRAP_GOAL_MPH = 80, DRIFT_GOAL = 2000;
 export const MPH = 2.23694;
 
@@ -35,7 +35,7 @@ export class DriftMeter {
   }
   get shown() { return Math.round(this.score * this.mult); }
 }
-export const driftPay = (score) => Math.min(5000, Math.round(score * DRIFT.payRate / 10) * 10);
+export const driftPay = (score) => Math.min(DRIFT.payCap, Math.max(5, Math.round(score * DRIFT.payRate / 5) * 5));
 
 // speed trap pay for a new best: $10 a mile an hour over 50
 export const trapPay = (mph) => Math.max(0, Math.round((mph - TRAP_MIN_MPH) * 10 / 10) * 10);

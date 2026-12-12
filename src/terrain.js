@@ -786,7 +786,7 @@ export function buildWorld(regionId = 'mountain', opts = {}) {
     road.from = a; road.to = b;
   }
 
-  const world = { region: regionId, regionDef: RG, sea: SEA, heights, normals, surf, snowT, rockT, roadDist, roads, noise: noise2, seed, trees: [], treeHash: new Map(), places, frame, half: HALF, reach, reachN: RN, steepR };
+  const world = { shoulderAt, region: regionId, regionDef: RG, sea: SEA, heights, normals, surf, snowT, rockT, roadDist, roads, noise: noise2, seed, trees: [], treeHash: new Map(), places, frame, half: HALF, reach, reachN: RN, steepR };
   // On the speedway, ground that trees, bushes and stones keep off: the oval and its apron and verges, and the wide
   // roads (roadDist counts from a road's middle, which is not far enough on roads this wide)
   if (SPEED) {

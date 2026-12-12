@@ -20,7 +20,7 @@ else
     -storepass "$pass" -keypass "$pass" -dname "CN=Highline Run" -noprompt
   printf '%s' "$pass" > pass.txt
   zip -q key.zip ks.jks pass.txt
-  gh release create android-signing-key --draft --title "$TITLE" \
+  gh release create android-signing-key -R "$R" --draft --title "$TITLE" \
     --notes "Keeps the Android app's signing key so updates install over the app. Only people who can push to this repository can see a draft. Please do not delete or publish it." key.zip
   echo "Made a new signing key"
 fi

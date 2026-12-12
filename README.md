@@ -298,6 +298,10 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     `road.mud`, `farSample` reports `out.mud`, wheels in mud get `MUD.mu` grip and `MUD.rr` times the rolling drag, the
     track turns dark and throws mud), Sundown Dirt Oval (8 laps) and Sundown 15. Sundown Flats Garage at the west end of
     town (garage index 3). The start screen lists what is new and folds the history away.
+  - Android app (Michael 2026-12-12): `node offline/build-android.mjs` (after `node build.mjs`) wraps the offline page
+    in a Capacitor 8 project in offline/.android/android (full screen, screen kept on, the game's icon). GitHub builds
+    it with Gradle (.github/workflows/android.yml) and posts `Highline-Run-Android.apk` as the `android` Release. The
+    signing key lives in a draft Release, see offline/android-key.sh; deleting it breaks updates over the installed app.
   - Build 44 (Michael 2026-12-12: "cops come after you when breaking traffic laws in free roam", "rival groups, team
     ctf where you have allies"): `src/crews.js` holds `Runner` (a cross-country computer driver: `route()` for far
     fixed goals, straight at near or moving ones, unsticks itself), `CrewRun` (a crew of two hauls a crate between

@@ -3,6 +3,7 @@ import { KID } from './kid.js';
 import { Vehicle, collideCars } from './vehicle.js';
 import { PATROL_SPEC, buildSpec } from './cars.js';
 import { route } from './route.js';
+import { CrewRun, CREW_RUN, CREW_CARS, crewSpec, planCrewRun } from './crews.js';
 
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
@@ -16,8 +17,10 @@ export const CARGO = {
   rush: { name: 'Rush', note: 'Less time, better pay.', pay: 1.35, time: 0.7, hurt: 1, w: 17 },
   hot: { name: 'Hot', note: 'Patrols spot you from much further away and are harder to shake off.', pay: 1.7, time: 1, hurt: 1, hot: true, w: 14 },
   rival: { name: 'Contested', note: 'A rival smuggler is racing you to the buyer. Get there first.', pay: 1.5, time: 1, hurt: 1, rival: true, w: 18 },
+  // never offered at a pickup: the crate a rival crew was hauling, knocked loose and taken (build 44)
+  hijack: { name: 'Hijacked', note: 'Taken from a rival crew, and they want it back.', pay: 1.6, time: 1.1, hurt: 1.2, w: 0 },
 };
-export const CARGO_IDS = Object.keys(CARGO);
+export const CARGO_IDS = Object.keys(CARGO).filter((id) => CARGO[id].w > 0);
 // the rival aims to reach the buyer at this share of the job's time limit (tests/cargo.mjs checks it keeps to it)
 export const RIVAL_DUE = 0.82;
 
@@ -142,6 +145,12 @@ export class Patrol {
   }
 }
 
+// Traffic law (build 44, a menu switch, off by default): in free roam a patrol that sees you speeding (more than `over`
+// mph above the limit for `hold` s), or a crash into traffic, comes after you as if you carried a load; ramming a patrol
+// always counts. Limits: towns `town`, the interstate `fast`, other paved roads `road`; race tracks and dirt have none.
+// Caught: a fine of `fine`. Out of sight of every patrol for `clear` s: they forget you.
+export const LAW = { over: 10, town: 35, road: 60, fast: 75, hold: 1.5, see: 200, fine: 250, clear: 6 };
+
 export class Game {
   // bank: the saved-progress object; cash and completed runs are kept on it
   constructor(world, player, bank) {
@@ -151,6 +160,8 @@ export class Game {
     const beats = beatRoads(world);
     this.patrols = [[0.36, 1], [0.7, -1], [0.9, 1]].map(([u, dir], k) => new Patrol(world, Math.floor(beats[k].n * u), dir, beats[k]));
     this.chaseT = 0; this.blockCool = 0; this.backupCool = 0;
+    this.law = false; this.wanted = false; this.overT = 0; this.clearT = 0; this.limitT = 0; this.limit = null;
+    this.crewsOn = false; this.crewRun = null; this.crewT = CREW_RUN.first; this.level = 1;
     this.refill(null);
   }
   // ---- extra patrols for a run that has drawn attention: a roadblock ahead, and backup from behind ----
@@ -211,7 +222,7 @@ export class Game {
       const i = r.closed ? (near + Math.floor(r.n * (0.3 + k * 0.22))) % r.n : Math.floor((near < r.n / 2 ? 0.6 + k * 0.15 : 0.1 + k * 0.15) * r.n);
       pt.mode = 'patrol'; pt.pass = 0; pt.toRoad(i);
     });
-    this.heat = 0; this.bust = 0; this.clearExtras(); this.chaseT = 0;
+    this.heat = 0; this.bust = 0; this.clearExtras(); this.chaseT = 0; this.wanted = false; this.crewRun = null;
   }
   emit(type, data) { this.events.push({ type, ...data }); }
   refill(exclude) {
@@ -264,23 +275,33 @@ export class Game {
     const rv = this.rival;
     if (rv) { rv.car.step(dt, rv.input); const h = collideCars(p, rv.car); if (h) this.damage(h * 0.7 + 3); for (const pt of this.patrols) collideCars(pt.car, rv.car); }
     for (let i = 0; i < this.patrols.length; i++) {
-      const h = collideCars(p, this.patrols[i].car); if (h) { this.damage(h * 0.7 + 3); this.rammed = Math.max(this.rammed || 0, h); }
+      const h = collideCars(p, this.patrols[i].car); if (h) { this.damage(h * 0.7 + 3); this.rammed = Math.max(this.rammed || 0, h); if (h > 2 && !this.patrols[i].temp) this.offence('ram'); }
       for (let k = i + 1; k < this.patrols.length; k++) collideCars(this.patrols[i].car, this.patrols[k].car);
     }
+    if (this.crewRun) { const h = this.crewRun.step(dt, p); if (h) { this.damage(h * 0.7 + 3); this.rammed = Math.max(this.rammed || 0, h); } }
     if (p.impact > 0) this.damage(p.impact);
     if (this.hurtT > 0) this.hurtT -= dt;
   }
   // once per rendered frame
   update(dt) {
     if (this.frozen) return;
-    const p = this.player, hot = !!this.job, wanted = hot && !!CARGO[this.job.kind].hot;
+    const p = this.player;
+    if (!this.job && this.law && !this.kid) this.lawTick(dt); else if (this.wanted && (!this.law || this.kid)) this.wanted = false;
+    this.crewTick(dt);
+    const hot = !!this.job || this.wanted, wanted = !!this.job && !!CARGO[this.job.kind].hot;
     let chasing = 0, nearest = 1e9;
     for (const pt of this.patrols) { pt.think(dt, p, hot, wanted, this.sight ?? 1); if (pt.mode === 'chase') { chasing++; nearest = Math.min(nearest, pt.dist); } else if (pt.mode === 'block') nearest = Math.min(nearest, pt.dist); }
     if (chasing && !this.heat) this.emit('spotted', {});
     if (!chasing && this.heat && hot) this.emit('escaped', {});
     this.extrasTick(dt, hot, wanted, chasing);
     this.heat = chasing; this.nearest = nearest;
-    if (hot) {
+    if (this.wanted && !this.job) {
+      this.clearT = chasing ? 0 : this.clearT + dt;
+      if (this.clearT > LAW.clear) { this.wanted = false; this.bust = 0; this.emit('lawClear'); return; }
+      if (nearest < 15 && p.speed < 4.5) this.bust += dt / 2.6; else this.bust = Math.max(0, this.bust - dt * 0.6);
+      if (this.bust >= 1) { const fine = Math.min(this.bank.cash, LAW.fine); this.bank.cash -= fine; this.wanted = false; this.bust = 0; this.emit('ticket', { fine }); }
+    }
+    if (this.job) {
       const j = this.job; j.left -= dt;
       if (nearest < 15 && p.speed < 4.5) this.bust += dt / 2.6 * (this.kid ? KID.bust : 1); else this.bust = Math.max(0, this.bust - dt * 0.6);
       if (this.bust >= 1) return this.endJob(false, 'bust');
@@ -296,6 +317,46 @@ export class Game {
       this.inside = inside;
       if (inside && this.dwell > 0.6) this.startJob(inside);
     }
+  }
+  // ---- traffic law ----
+  // the speed limit where the player is (mph), or null: off paved road, on a race track, or law switched off
+  limitHere() {
+    const p = this.player, w = this.world; if (p.surf !== 0) return null;
+    if (w.townAt && w.townAt(p.pos.x, p.pos.z)) return LAW.town;
+    const r = w.nearestRoad(p.pos.x, p.pos.z); if (!r) return null;
+    const road = r.road; if (road.track || road.noTraffic || Math.hypot(r.x - p.pos.x, r.z - p.pos.z) > road.hw + 6) return null;
+    return road.interstate ? LAW.fast : LAW.road;
+  }
+  seen() { const p = this.player.pos, k = this.sight ?? 1; return this.patrols.some((pt) => !pt.temp && pt.mode === 'patrol' && Math.hypot(pt.car.pos.x - p.x, pt.car.pos.z - p.z) < LAW.see * k); }
+  lawTick(dt) {
+    if ((this.limitT -= dt) <= 0) { this.limitT = 0.4; this.limit = this.limitHere(); }
+    const mph = this.player.speed * 2.23694;
+    this.overT = this.limit != null && mph > this.limit + LAW.over ? this.overT + dt : 0;
+    if (this.overT > LAW.hold && this.seen()) this.offence('speeding', { mph: Math.round(mph), limit: this.limit });
+  }
+  // kind: 'speeding', 'crash' (into traffic, only when a patrol saw it) or 'ram' (a patrol car)
+  offence(kind, data = {}) {
+    if (!this.law || this.kid || this.job || this.wanted || this.frozen) return;
+    if (kind === 'crash' && !this.seen()) return;
+    this.wanted = true; this.clearT = 0; this.overT = 0; this.emit('law', { kind, ...data });
+  }
+  // ---- rival crews: one crew run at a time somewhere near the player, while no load is aboard ----
+  crewTick(dt) {
+    const run = this.crewRun;
+    if (!run) {
+      if (!this.crewsOn || this.kid || this.job) return;
+      if ((this.crewT -= dt) > 0) return;
+      this.crewT = CREW_RUN.gapMin + Math.random() * (CREW_RUN.gapMax - CREW_RUN.gapMin);
+      const plan = planCrewRun(this.world, this.sites, this.player.pos); if (!plan) return;
+      const L = Math.max(0, Math.min(2, this.level)); this.crewRun = new CrewRun(this.world, plan.crew, plan.from, plan.to, crewSpec(L), CREW_CARS[L].vmax);
+      this.emit('crewStart', { crew: plan.crew.name, from: plan.from.name, to: plan.to.name }); return;
+    }
+    run.think(dt, this.player, !!this.job && this.job.kind === 'hijack');
+    for (const e of run.events.splice(0)) {
+      if (e.type === 'crewGrab') { const p = this.player.pos; this.offers = []; this.kinds.clear(); this.startJob({ x: p.x, z: p.z, name: 'the ' + run.crew.name }, 'hijack'); }
+      this.emit(e.type, { crew: run.crew.name, ...e });
+    }
+    if (run.state === 'gone' || (!this.crewsOn && run.state !== 'chase')) { this.crewRun = null; this.crewT = Math.max(this.crewT, CREW_RUN.gapMin); }
   }
   target() { // where the player should head: destination, or nearest pickup
     if (this.job) return this.job.to;

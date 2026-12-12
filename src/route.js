@@ -3,7 +3,8 @@
 import { HALF } from './terrain.js';
 
 // a: start {x, z}, b: goal {x, z}; lim: the steepest cell allowed. Returns [{x, z}, ...] from a to b, or null.
-export function route(world, a, b, lim = 0.42) {
+// block: optional cells (same grid) to keep out of, such as town buildings
+export function route(world, a, b, lim = 0.42, block = null) {
   const n = world.reachN, C = 2 * HALF / n, S = world.steepR;
   const cell = (x, z) => Math.max(0, Math.min(n - 1, Math.round((z + HALF) / C))) * n + Math.max(0, Math.min(n - 1, Math.round((x + HALF) / C)));
   const s = cell(a.x, a.z), t = cell(b.x, b.z), ti = t % n, tj = (t / n) | 0;
@@ -25,7 +26,7 @@ export function route(world, a, b, lim = 0.42) {
     for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) {
       if (!da && !db) continue;
       const ni = ci + da, nj = cj + db; if (ni < 0 || nj < 0 || ni >= n || nj >= n) continue;
-      const nn = nj * n + ni; if (shut[nn] || (S[nn] > lim && nn !== t)) continue;
+      const nn = nj * n + ni; if (shut[nn] || ((S[nn] > lim || (block && block[nn])) && nn !== t)) continue;
       const ng = g[c] + Math.hypot(da, db) * C * (1 + (S[nn] / 0.22) ** 2);
       if (ng < g[nn]) { g[nn] = ng; from[nn] = c; push(ng + Math.hypot(ni - ti, nj - tj) * C, nn); }
     }

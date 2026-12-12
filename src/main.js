@@ -25,6 +25,7 @@ import { nextTip, skipped, TIP_SHOW, TIP_GAP } from './tips.js';
 import { createSkids } from './skids.js';
 import { dayKey, rollDaily, dailyEvent, dailyProgress, streakPay } from './daily.js';
 import { Duel, P_NAMES } from './duel.js';
+import { Clash, CREWS, MY_CREW, CLASH, crewSpec } from './crews.js';
 import { cleanBinds, defaultBinds, setBind, resetSet, keyFor, buttonFor, keysFor, STYLES } from './binds.js';
 import { DriftMeter, slideAngle, driftPay, trapPay, placeTraps, crossed, MPH, TRAP_MIN_MPH, NitroTank, NITRO } from './stunts.js';
 import { REGIONS, REGION_IDS } from './regions.js';
@@ -185,7 +186,7 @@ function start(hot) {
   const game = new Game(world, car, bank);
   // everyday traffic (build 34): ordinary cars on the tarmac loops, only in free roam, switch in the menu
   const traffic = new Traffic(world, { n: coarse ? TRAFFIC.nTouch : TRAFFIC.n }), trafficVis = new Map(), trafficSpare = [];
-  const trafficOthers = () => { const l = game.patrols.map((pt) => pt.car); if (game.rival) l.push(game.rival.car); return l; };
+  const trafficOthers = () => { const l = game.patrols.map((pt) => pt.car); if (game.rival) l.push(game.rival.car); if (game.crewRun) for (const r of game.crewRun.cars) l.push(r.car); return l; };
   function showTraffic(dt) {
     const on = mode === 'roam' || mode === 'garage';
     for (const [id, v] of trafficVis) if (!on || !traffic.cars.some((t) => t.id === id)) { v.car.visible = false; trafficSpare.push(v); trafficVis.delete(id); }
@@ -287,7 +288,7 @@ function start(hot) {
   buildTraps(world, traps, scene);
   const applyExtras = () => { traffic.extras = !!S().extras; };
   applyExtras();
-  const toggleSetting = (k) => { const s = S(); s[k] = !s[k]; store.commit(); applyExtras(); toast({ damage: s.damage ? 'Crash damage on: knocks dent the car and slow it; garages repair it' : 'Crash damage off', extras: s.extras ? 'Interstate extras on: traffic, top speed traps and drag races out on the interstate' : 'Interstate extras off', easyOval: s.easyOval ? 'Speedway rivals: easier on the oval' : 'Speedway rivals: standard pace' }[k] || '', 3); };
+  const toggleSetting = (k) => { const s = S(); s[k] = !s[k]; store.commit(); applyExtras(); toast({ damage: s.damage ? 'Crash damage on: knocks dent the car and slow it; garages repair it' : 'Crash damage off', extras: s.extras ? 'Interstate extras on: traffic, top speed traps and drag races out on the interstate' : 'Interstate extras off', easyOval: s.easyOval ? 'Speedway rivals: easier on the oval' : 'Speedway rivals: standard pace', law: s.law ? 'Traffic law on: speeding past a patrol, crashing in front of one or ramming one starts a chase' : 'Traffic law off', crews: s.crews ? 'Rival crews on: now and then a crew hauls a crate nearby. Ram their crate car to take it' : 'Rival crews off' }[k] || '', 3); };
   const drift = new DriftMeter(), nitro = new NitroTank(0.5); let trapPrev = null;
   const nitroOk = () => S().nitro && mode === 'roam' && !S().kid;
   const showNitro = () => document.body.classList.toggle('nitro', !!S().nitro && !S().kid);
@@ -433,11 +434,12 @@ function start(hot) {
     toast(ok ? 'Tilt steering on. Tilt the phone like a wheel; the arrows still work' : 'Tilt steering is not available in this browser', 3);
     return ok;
   }
+  let clash = null, clashVis = [], clashCrates = [], crewVis = [], crewFor = null, crewCrate = null;
   let mode = 'title', paused = false, race = null, raceNote = null, rivalVis = [], zone = null, armed = false, dwell = 0, resultsT = 0, doneN = 0, offT = 0;
   let camMode = 0, toastT = 0, showFps = false;
   const promptEl = $('prompt');
   const toast = (msg, t = 2.2) => { $('toast').textContent = msg; $('toast').classList.add('show'); toastT = t; };
-  const driving = () => (mode === 'roam' || mode === 'race' || mode === 'duel') && !paused;
+  const driving = () => (mode === 'roam' || mode === 'race' || mode === 'duel' || mode === 'clash') && !paused;
   const hush = () => { toastT = 0; $('toast').classList.remove('show'); };
   function setMenu() { const m = !driving(); input.menu = m; document.body.classList.toggle('menu', m && mode !== 'title'); if (m || mode !== 'roam') promptEl.hidden = true; }
   function titleInfo() {
@@ -545,6 +547,55 @@ function start(hot) {
     ui.close(); clearRace(); game.frozen = false; game.scatter(); for (const v of patrolVis) v.car.visible = true;
     mode = 'roam'; paused = false; armed = false; hush(); setMenu(); canvas.focus();
   }
+
+  // ---- team crate clash (build 44): you and two allies against a rival crew, a crate at each side's pickup ----
+  // a crate on the ground or at home: a wooden box with a band in its crew's colour and a light beam over it
+  const crateMesh = (hex) => {
+    const g = new THREE.Group(), wood = new THREE.MeshLambertMaterial({ color: 0xb48a4e }), band = new THREE.MeshLambertMaterial({ color: hex });
+    const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.0, 1.2), wood); box.position.y = 0.5; box.castShadow = true; g.add(box);
+    const b2 = new THREE.Mesh(new THREE.BoxGeometry(1.24, 0.22, 1.24), band); b2.position.y = 0.55; g.add(b2);
+    const b = makeBeam(hex, 2.2); g.add(b); scene.add(g); return g;
+  };
+  function clashBases() {           // the player's base: the pickup nearest them; the rival's: one 800-1400 m from it, nearest 1000 m
+    const p = car.pos, S0 = world.places.sites, a = S0.slice().sort((u, v) => Math.hypot(u.x - p.x, u.z - p.z) - Math.hypot(v.x - p.x, v.z - p.z))[0];
+    const far = S0.filter((s) => s !== a).map((s) => ({ s, d: Math.hypot(s.x - a.x, s.z - a.z) })).filter((o) => o.d > 800 && o.d < 1400).sort((u, v) => Math.abs(u.d - 1000) - Math.abs(v.d - 1000));
+    return a && far.length ? [a, far[0].s] : null;
+  }
+  function startClash() {
+    if (game.job) { toast('Deliver or lose the cargo first', 2.4); return; }
+    const bases = clashBases(); if (!bases) { toast('No room for a crate clash on this map', 2.4); return; }
+    ui.close(); clearRace(); if (duel) dropDuel(); dropClash(); traffic.clear();
+    const crew = CREWS[(Math.random() * CREWS.length) | 0], lvl = S().kid ? 3 : S().level ?? 1;
+    clash = new Clash(world, car, bases, { level: lvl, crew }); game.frozen = true; game.crewRun = null;
+    for (const v of patrolVis) v.car.visible = false;
+    clashVis = clash.ai.map((m) => { const c = m.team ? crew : MY_CREW, v = buildCar(m.car.spec, { paint: c.paint, trim: c.trim }); scene.add(v.car); return v; });
+    clashCrates = [crateMesh(MY_CREW.trim === 0xf3efe4 ? 0x4d9bff : MY_CREW.trim), crateMesh(crew.trim)];
+    mode = 'clash'; paused = false; camSnap = true; hush(); setMenu(); canvas.focus();
+    toast(`Crate clash against the ${crew.name}: bring their crate to your pickup while yours is at home. First to ${CLASH.caps}`, 5);
+  }
+  function dropClash() {
+    for (const v of clashVis) { scene.remove(v.car); v.dispose(); } clashVis = [];
+    for (const c of clashCrates) scene.remove(c); clashCrates = []; clash = null;
+  }
+  function endClash() { ui.close(); dropClash(); game.frozen = false; game.scatter(); for (const v of patrolVis) v.car.visible = true; mode = 'roam'; paused = false; armed = false; camSnap = true; hush(); setMenu(); canvas.focus(); }
+  function clashEvents(dt) {
+    const them = clash.teams[1].name;
+    for (const e of clash.events.splice(0)) {
+      if (e.type === 'go') { toast('Go!', 1.2); audio.chime([784, 1047]); }
+      else if (e.type === 'take') { if (e.mine) { toast('You have their crate! Get it home', 2.6); audio.chime([523, 784]); } else toast(e.flag === 0 ? `The ${them} took your crate!` : 'An ally has their crate', 2.4); }
+      else if (e.type === 'drop') { if (e.mine) { toast('Knocked loose! You dropped their crate', 2.4); shake(60); } else if (e.hitter) { toast('You knocked the crate loose!', 2.2); audio.chime([659, 880]); } else toast(e.flag === 0 ? 'Your crate is on the ground' : 'Their crate is on the ground', 2); }
+      else if (e.type === 'back') toast(e.flag === 0 ? (e.auto ? 'Your crate went back home' : 'Your crate is home again') : 'Their crate went back to their pickup', 2);
+      else if (e.type === 'score') { const s = e.score; toast(e.team === 0 ? `${e.mine ? 'You scored' : 'Your crew scored'}! ${s[0]} to ${s[1]}` : `The ${them} scored. ${s[0]} to ${s[1]}`, 3); audio.chime(e.team === 0 ? [523, 659, 784, 1047] : [330, 247], e.team === 0 ? 'triangle' : 'sawtooth'); }
+      else if (e.type === 'done') {
+        const pay = clash.prize(); S().cash += pay; store.commit();
+        toast((e.result === 'win' ? `Your crew wins ${e.score[0]} to ${e.score[1]}!` : e.result === 'lose' ? `The ${them} win ${e.score[1]} to ${e.score[0]}` : `A draw, ${e.score[0]} all`) + (pay ? ` +${money(pay)}` : ''), 5);
+        audio.chime(e.result === 'win' ? [523, 659, 784, 1047] : [330, 247], e.result === 'win' ? 'triangle' : 'sawtooth');
+        clashEndT = 5;
+      }
+    }
+    if (clash.state === 'done' && (clashEndT -= dt) <= 0) endClash();
+  }
+  let clashEndT = 0;
 
   // ---- two players, one screen: a head-to-head race, the screen split in two (side by side when wide, else stacked) ----
   let duel = null, car2 = null, vis2 = null, duelSet = null, duoDoneT = 0, duoHudT = 0;
@@ -853,7 +904,7 @@ function start(hot) {
     raceDone: endRace, raceAgain: () => startRace(race.def),
     pickCup: () => { if (mode === 'offer') { lastRace.ring = 'cup'; ui.cupOffer(groupOf(races.find((d) => d.base === CUP_ROUNDS[0]))); } }, cupInfo, startCup, dropCup: () => { S().cup = null; store.commit(); },
     nextCupRound: () => { const c = myCup(); if (c) startRace(cupRound(races, world.region, c.round), c.lv); else endRace(); },
-    racing: () => mode === 'race' || mode === 'duel', resume, restartRace: () => (duel ? startDuel(duelSet.def, duelSet.p2) : startRace(race.def)), quitRace: () => (duel ? endDuel() : endRace()),
+    racing: () => mode === 'race' || mode === 'duel', clashing: () => !!clash, startClash, quitClash: endClash, lawOn: () => !!S().law, crewsOn: () => S().crews !== false, resume, restartRace: () => (duel ? startDuel(duelSet.def, duelSet.p2) : startRace(race.def)), quitRace: () => (duel ? endDuel() : endRace()),
     duelInfo: () => ({ events: [{ id: 'free', name: 'Open map', short: 'Open map', free: true }, ...races.map((d) => ({ id: d.id, name: d.name, short: d.short || d.name, laps: d.laps || 1 }))], cars: Object.keys(S().cars), p1: S().car, touch: coarse, pads: input.pads || 0 }),
     fullInfo: () => ({ can: full.can, on: full.on, desk: !!desk }), toggleFull: () => full.toggle(), quit: () => { if (desk) { store.commit(); desk.quit(); } },
     startDuel: (evId, carId) => startDuel(evId === 'free' ? openMap2() : races.find((d) => d.id === evId), carId), duoFree: () => !!(duel && duel.free), endDuel,
@@ -1034,7 +1085,7 @@ function start(hot) {
   // the picture moves evenly instead of stuttering when a frame gets one step more or less. The true position is put
   // back before any physics runs (and kept if something moved the car meanwhile, such as a reset).
   const shownAt = new Map();          // vehicle -> { pos, quat }: its true pose while the drawn one is in place
-  const movers = () => { const l = [car]; if (car2) l.push(car2); if (race) for (const r of race.rivals) l.push(r.car); for (const pt of game.patrols) l.push(pt.car); if (game.rival) l.push(game.rival.car); for (const t of traffic.cars) l.push(t.car); return l; };
+  const movers = () => { const l = [car]; if (car2) l.push(car2); if (race) for (const r of race.rivals) l.push(r.car); for (const pt of game.patrols) l.push(pt.car); if (game.rival) l.push(game.rival.car); if (game.crewRun) for (const r of game.crewRun.cars) l.push(r.car); if (clash) for (const m of clash.ai) l.push(m.car); for (const t of traffic.cars) l.push(t.car); return l; };
   function drawBetween(alpha) {
     for (const v of movers()) {
       if (!v.prevPos || v.prevPos.distanceToSquared(v.pos) > 25) continue;      // a jump (reset): no blending
@@ -1057,21 +1108,23 @@ function start(hot) {
   function simulate(dt, inp) {
     trueAgain(); clockT += dt;
     if (paused || mode === 'title' || mode === 'offer') return;
-    if (S().kid && (mode === 'roam' || mode === 'race')) inp = kidInput(car, inp, kidOut);
-    else if (S().cruise && (mode === 'roam' || mode === 'race')) inp = cruiseInput(inp);
-    if (S().damage && !S().kid && (mode === 'roam' || (mode === 'race' && race && !race.def.school))) { const own = S().cars[S().car]; if (own && own.dmg) inp = damagedInput(inp, own, car.speed, clockT); }
+    if (S().kid && (mode === 'roam' || mode === 'race' || mode === 'clash')) inp = kidInput(car, inp, kidOut);
+    else if (S().cruise && (mode === 'roam' || mode === 'race' || mode === 'clash')) inp = cruiseInput(inp);
+    if (S().damage && !S().kid && (mode === 'roam' || mode === 'clash' || (mode === 'race' && race && !race.def.school))) { const own = S().cars[S().car]; if (own && own.dmg) inp = damagedInput(inp, own, car.speed, clockT); }
     acc += dt; thumpT -= dt; if (mode !== 'roam') nitro.on = false;
     const two = mode === 'duel' || mode === 'duelres' ? input.poll2() : null;
     while (acc >= STEP) {
       acc -= STEP;
       if (two) { duelStep(two); continue; }
-      if (mode === 'roam') { const nos = nitro.step(STEP, inp.nitro, nitroOk(), car.speed); car.step(STEP, nos ? { ...inp, boost: NITRO.acc } : inp); skids.car(car, 'p', inp.handbrake); game.step(STEP); if (game.rammed > 3) { hit(game.rammed + 4); game.rammed = 0; } const th = traffic.step(STEP, car, trafficOthers()); if (th > 1.5) { if (game.job) game.damage(th * 0.7 + 3); if (th > 3) hit(th + 4); } }
+      if (mode === 'roam') { const nos = nitro.step(STEP, inp.nitro, nitroOk(), car.speed); car.step(STEP, nos ? { ...inp, boost: NITRO.acc } : inp); skids.car(car, 'p', inp.handbrake); game.step(STEP); if (game.rammed > 3) { hit(game.rammed + 4); game.rammed = 0; } const th = traffic.step(STEP, car, trafficOthers()); if (th > 1.5) { if (game.job) game.damage(th * 0.7 + 3); if (th > 3) hit(th + 4); if (th > 3) game.offence('crash'); } }
+      else if (mode === 'clash') { car.step(STEP, clash.held(inp)); skids.car(car, 'p', inp.handbrake); clash.step(STEP); if (clash.bump > 3) { hit(clash.bump + 4); clash.bump = 0; } }
       else if (mode === 'garage') { car.step(STEP, HOLD); traffic.step(STEP, car, trafficOthers()); }
       else { const nos = race.nitro && race.state === 'run' && nitro.step(STEP, inp.nitro, true, car.speed); car.step(STEP, race.input(nos ? { ...inp, boost: NITRO.acc } : inp)); skids.car(car, 'p', inp.handbrake); race.step(STEP); if (rec && race.state === 'run') rec.sample(race.clock, car.pos, car.quat); if (race.bump > 3) { hit(race.bump + 4); race.bump = 0; } }
       if (car.impact > 6) hit(car.impact);
     }
     if (mode === 'roam' || mode === 'garage') { traffic.on = S().traffic !== false; traffic.update(dt, car, trafficOthers()); }
-    if (mode === 'roam') { game.update(dt); jobEvents(); if (mode === 'roam') zoneCheck(dt);
+    if (mode === 'clash') { clash.update(dt); clashEvents(dt); }
+    if (mode === 'roam') { const s = S(); game.law = !!s.law; game.crewsOn = s.crews !== false; game.level = s.level ?? 1; game.update(dt); jobEvents(); if (mode === 'roam') zoneCheck(dt);
       stunts(dt);
       if (nav && arrived(nav, car.pos.x, car.pos.z)) { toast(nav.kind === 'pin' ? 'You reached your marker' : 'You reached ' + nav.name, 2.4); nav = null; audio.click(); } }
     else if (mode === 'duel' || mode === 'duelres') duelTick(dt);
@@ -1114,6 +1167,14 @@ function start(hot) {
       else if (e.type === 'runblock') { bump(S(), world.region, 'b'); store.commit(); toast('Through the roadblock!', 2); }
       else if (e.type === 'escaped') { toast('Lost them', 1.6); if (game.job && game.job.kind === 'hot') { bump(S(), world.region, 'e'); store.commit(); } }
       else if (e.type === 'damage') toast(`Cargo damaged, ${Math.round(e.cond * 100)}% left`, 1.4);
+      else if (e.type === 'law') { toast(e.kind === 'speeding' ? `Speeding: ${e.mph} in a ${e.limit}. A patrol is after you` : e.kind === 'ram' ? 'You rammed a patrol car. Now they are after you' : 'A patrol saw that crash. They are after you', 3); audio.chime([392, 330, 392, 330], 'sawtooth'); }
+      else if (e.type === 'ticket') { shake([120, 60, 120]); toast(e.fine ? `Pulled over. ${money(e.fine)} fine` : 'Pulled over. Let off with a warning', 3); audio.chime([330, 220], 'sawtooth'); store.commit(); }
+      else if (e.type === 'lawClear') toast('The patrols have given up on you', 2.2);
+      else if (e.type === 'crewStart') { toast(`The ${e.crew} is hauling a crate from ${e.from} to ${e.to}. Ram their crate car to knock it loose`, 4.5); audio.chime([440, 554]); }
+      else if (e.type === 'crewDrop') { toast('Their crate is down! Drive over it to take it', 2.6); audio.chime([523, 659]); }
+      else if (e.type === 'crewRegrab') toast(`The ${e.crew} got their crate back`, 2.4);
+      else if (e.type === 'crewDelivered') toast(`The ${e.crew} delivered to ${e.name}`, 2.6);
+      else if (e.type === 'crewGaveUp') toast(`The ${e.crew} has given up the chase`, 2.4);
     }
   }
 
@@ -1160,7 +1221,7 @@ function start(hot) {
     // cars
     pose(car, vis, dt); vis.cargo.visible = !!game.job; const duo = !!duel; if (duo) pose(car2, vis2, dt);
     const flash = Math.floor(now / 160) % 2;
-    if (!racing && !duo) patrolVis.forEach((v, i) => { v.car.visible = i < game.patrols.length; });
+    if (!racing && !duo) patrolVis.forEach((v, i) => { v.car.visible = !clash && i < game.patrols.length; });
     if (!racing && !duo) game.patrols.forEach((pt, i) => { if (!patrolVis[i]) return; pose(pt.car, patrolVis[i], dt); const on = pt.mode === 'chase' || pt.mode === 'block'; patrolVis[i].bar[0].color.setHex(on && flash ? 0xff2a1a : 0x551111); patrolVis[i].bar[1].color.setHex(on && !flash ? 0x2a55ff : 0x111155); });
     else if (racing) race.rivals.forEach((r, i) => pose(r.car, rivalVis[i], dt));
     if (ghostVis && race) {          // the ghost follows its recording by the race clock, and fades out after its finish
@@ -1170,6 +1231,19 @@ function start(hot) {
       for (const m of ghostVis.mats) m.opacity = op; ghostVis.car.visible = op > 0.01;
     }
     smugVis.car.visible = !racing && !duo && !!game.rival; if (smugVis.car.visible) pose(game.rival.car, smugVis, dt);
+    // a rival crew's run: its two cars (the crate rides on the carrier), and the crate when it is on the ground
+    const cr = !racing && !duo && !clash ? game.crewRun : null;
+    if (crewFor !== cr) { for (const v of crewVis) { scene.remove(v.car); v.dispose(); } crewVis = []; if (crewCrate) { scene.remove(crewCrate); crewCrate = null; } crewFor = cr; if (cr) crewVis = cr.cars.map((r) => { const v = buildCar(r.car.spec, { paint: cr.crew.paint, trim: cr.crew.trim }); scene.add(v.car); return v; }); }
+    if (cr) {
+      cr.cars.forEach((r, i) => { pose(r.car, crewVis[i], dt); crewVis[i].cargo.visible = cr.carrier === r && cr.state === 'haul'; });
+      if (cr.crate && !crewCrate) crewCrate = crateMesh(cr.crew.trim); if (!cr.crate && crewCrate) { scene.remove(crewCrate); crewCrate = null; }
+      if (crewCrate) crewCrate.position.set(cr.crate.x, world.sample(cr.crate.x, cr.crate.z), cr.crate.z);
+    }
+    if (clash) {
+      clash.ai.forEach((m, i) => { pose(m.car, clashVis[i], dt); clashVis[i].cargo.visible = clash.flags.some((f) => f.carrier === m); });
+      vis.cargo.visible = clash.flags.some((f) => f.carrier && f.carrier.role === 'player');
+      clash.flags.forEach((f, i) => { const g = clashCrates[i]; g.visible = !f.carrier; if (g.visible) g.position.set(f.x, world.sample(f.x, f.z), f.z); });
+    }
     showTraffic(dt);
     // checkpoint lights
     const pulse = 0.45 + 0.15 * Math.sin(now / 300), free = !racing && !duo && !game.job;
@@ -1246,9 +1320,15 @@ function start(hot) {
     if (S().nitro) { el.nos.style.transform = `scaleX(${nitro.level.toFixed(3)})`; el.nos.classList.toggle('burn', nitro.on); }
     { const on = mode === 'roam' && drift.on && drift.shown >= 60; el.drift.hidden = !on; if (on) el.drift.textContent = `Drift ${drift.shown.toLocaleString('en-US')}` + (drift.mult > 1 ? ` ×${drift.mult}` : ''); }
     if (showFps) $('fps').textContent = Math.round(fpsAvg) + ' fps · q' + quality;
-    el.job.hidden = racing; el.race.hidden = !racing;
+    el.job.hidden = racing || !!clash; el.race.hidden = !racing && !clash;
     const job = game.job;
-    if (racing) {
+    if (clash) {
+      const o = clash.objective(), sc = clash.teams.map((t) => t.score);
+      el.rarrow.style.visibility = clash.state === 'run' ? 'visible' : 'hidden'; aim(el.rarrow, o.x, o.z);
+      el.rlabel.textContent = clash.state === 'count' ? `Crate clash v ${clash.teams[1].name}` : clash.state === 'done' ? 'Full time' : o.text;
+      el.rtime.textContent = clock(Math.max(0, CLASH.time - clash.clock)).replace(/\.\d$/, '');
+      el.rposLbl.textContent = 'Score'; el.rposN.textContent = sc[0]; el.rposD.textContent = '– ' + sc[1];
+    } else if (racing) {
       const gt = race.next, road = race.def.kind !== 'trial', laps = race.def.laps || 1;
       el.rarrow.style.visibility = gt ? 'visible' : 'hidden'; if (gt) aim(el.rarrow, gt.x, gt.z);
       el.rlabel.textContent = race.state === 'count' ? 'Get ready' : race.state === 'done' ? 'Finished' : `Checkpoint ${race.gate + 1} of ${race.gates.length}` + (laps > 1 ? ` · lap ${race.lap + 1} of ${laps}` : '');
@@ -1272,7 +1352,11 @@ function start(hot) {
     if (farOut) { MV.cx = car.pos.x; MV.cz = car.pos.z; } else { const lim = HALF - MV.span / 2; MV.cx = Math.max(-lim, Math.min(lim, car.pos.x)); MV.cz = Math.max(-lim, Math.min(lim, car.pos.z)); }
     mctx.clearRect(0, 0, MM, MM);
     if (farOut) farMap(); else { const k = MB / SIZE; mctx.drawImage(mapBase, (HALF - MV.cx - MV.span / 2) * k, (HALF - MV.cz - MV.span / 2) * k, MV.span * k, MV.span * k, 0, 0, MM, MM); }
-    if (racing) {
+    if (clash) {
+      clash.teams.forEach((t, i) => dot(t.base.x, t.base.z, 9, i ? clash.rival.css : MY_CREW.css));
+      clash.flags.forEach((f, i) => { if (!f.carrier && !f.home) dot(f.x, f.z, 6, i ? clash.rival.css : MY_CREW.css, true); });
+      for (const m of clash.ai) { const has = clash.flags.some((f) => f.carrier === m); dot(m.car.pos.x, m.car.pos.z, has ? 7 : 5, m.team ? clash.rival.css : MY_CREW.css, true); }
+    } else if (racing) {
       for (let i = race.gates.length - 1; i >= race.gate; i--) { const gt = race.gates[i]; if (i === race.gate) dot(gt.x, gt.z, 8, '#62dcea'); else dot(gt.x, gt.z, 3.5, i === race.gates.length - 1 ? '#f3efe4' : '#62dcea'); }
       for (const r of race.rivals) dot(r.car.pos.x, r.car.pos.z, 5, hex(PAINTS[r.paint].hex), true);
     } else {
@@ -1281,6 +1365,7 @@ function start(hot) {
       for (const c of finds.crates) if (!crateGot(c.i) && (car.pos.x - c.x) ** 2 + (car.pos.z - c.z) ** 2 < 250 * 250) dot(c.x, c.z, 4.5, '#f2b33d', true);   // hidden crates close by
       for (const t of traffic.cars) dot(t.car.pos.x, t.car.pos.z, 3.2, '#c9ced4');
       if (game.rival) dot(game.rival.car.pos.x, game.rival.car.pos.z, 5.5, '#d8a03a', true);
+      if (game.crewRun) { const cr = game.crewRun; if (cr.state === 'haul') dot(cr.to.x, cr.to.z, 6, cr.crew.css); if (cr.crate) dot(cr.crate.x, cr.crate.z, 6, '#f2b33d', true); for (const r of cr.cars) dot(r.car.pos.x, r.car.pos.z, cr.carrier === r ? 7 : 5.5, cr.crew.css, true); }
       if (nav) drawPin(mctx, mx(nav.x), my(nav.z), 1.15);
       for (const pt of game.patrols) dot(pt.car.pos.x, pt.car.pos.z, pt.mode === 'block' ? 7 : 5.5, pt.mode === 'block' ? '#ff3b2a' : pt.mode === 'chase' ? (flash ? '#ff3b2a' : '#4d7bff') : '#7fa2e8', true);
     }
@@ -1301,7 +1386,7 @@ function start(hot) {
     Object.assign(cruiseOut, inp); cruiseOut.throttle = auto; return cruiseOut;
   }
   const advance = (sec, inp = { steer: 0, throttle: 0, brake: 0, handbrake: false, analog: true }) => { for (let f = 0; f < sec * 60; f++) simulate(1 / 60, inp); };
-  window.__game = { traffic, schoolTests, declineRace, leaveGarage, toggleSetting, crash, trail, showCar, trueAgain, get shownAt() { return shownAt; }, startDuel, endDuel, get duel() { return duel; }, get car2() { return car2; }, duoHud, get dustKinds() { const k = {}; for (const d of dust) if (d.visible) k[d.userData.kind] = (k[d.userData.kind] || 0) + 1; return k; }, daily, dailyInfo, skids, get flames() { return flames.map((f) => f.visible); }, tipContext, get tip() { return tipEl.hidden ? null : $('tip-text').textContent; }, tipTick, nitro, showNitro, traps, drift, stunts, mapView: VIEW, bigmap: MAP, openMap, closeMap, setNav, navPts, get nav() { return nav; }, photo: PH, openPhoto, closePhoto, snap, tilt, wake, setTilt, startCup, cupInfo, get raceNote() { return raceNote; }, finds, findCheck, get crates() { return crateVis.map((v) => v.visible); }, get barnCar() { return !!barnVis; }, weather: WX, setWeather, turnWeather, get fog() { return [scene.fog.near, scene.fog.far]; }, checkGoals: () => { goalT = 0; checkGoals(0); }, goalNews, audio, setTime, applyLook, day: DAY, get night() { return night; }, get headlight() { return headlight ? headlight.intensity : null; }, car, world, begin, input, camera, game, store, ui, races, zones, advance, openGarage, openOffer, startRace, endRace, pause, resume,
+  window.__game = { get clash() { return clash; }, startClash, endClash, get crewVis() { return crewVis.length; }, traffic, schoolTests, declineRace, leaveGarage, toggleSetting, crash, trail, showCar, trueAgain, get shownAt() { return shownAt; }, startDuel, endDuel, get duel() { return duel; }, get car2() { return car2; }, duoHud, get dustKinds() { const k = {}; for (const d of dust) if (d.visible) k[d.userData.kind] = (k[d.userData.kind] || 0) + 1; return k; }, daily, dailyInfo, skids, get flames() { return flames.map((f) => f.visible); }, tipContext, get tip() { return tipEl.hidden ? null : $('tip-text').textContent; }, tipTick, nitro, showNitro, traps, drift, stunts, mapView: VIEW, bigmap: MAP, openMap, closeMap, setNav, navPts, get nav() { return nav; }, photo: PH, openPhoto, closePhoto, snap, tilt, wake, setTilt, startCup, cupInfo, get raceNote() { return raceNote; }, finds, findCheck, get crates() { return crateVis.map((v) => v.visible); }, get barnCar() { return !!barnVis; }, weather: WX, setWeather, turnWeather, get fog() { return [scene.fog.near, scene.fog.far]; }, checkGoals: () => { goalT = 0; checkGoals(0); }, goalNews, audio, setTime, applyLook, day: DAY, get night() { return night; }, get headlight() { return headlight ? headlight.intensity : null; }, car, world, begin, input, camera, game, store, ui, races, zones, advance, openGarage, openOffer, startRace, endRace, pause, resume,
     pinQuality(q) { quality = q; locked = true; applyQuality(); },
     get drawn() { const r = renderer.info.render; return { quality, locked, shadows: sun.castShadow, triangles: r.triangles, calls: r.calls, small: smallMeshes.reduce((n, m) => n + m.count, 0), smallShown: smallMeshes.reduce((n, m) => n + (m.visible ? m.count : 0), 0) }; },
     get ghost() { return ghost && { time: ghost.time, n: ghost.n, splits: ghost.splits.length, shown: !!ghostVis && ghostVis.car.visible, pos: ghostVis ? ghostVis.car.position.toArray().map(Math.round) : null }; },

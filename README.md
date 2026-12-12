@@ -298,6 +298,14 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     `road.mud`, `farSample` reports `out.mud`, wheels in mud get `MUD.mu` grip and `MUD.rr` times the rolling drag, the
     track turns dark and throws mud), Sundown Dirt Oval (8 laps) and Sundown 15. Sundown Flats Garage at the west end of
     town (garage index 3). The start screen lists what is new and folds the history away.
+  - Build 44 (Michael 2026-12-12: "cops come after you when breaking traffic laws in free roam", "rival groups, team
+    ctf where you have allies"): `src/crews.js` holds `Runner` (a cross-country computer driver: `route()` for far
+    fixed goals, straight at near or moving ones, unsticks itself), `CrewRun` (a crew of two hauls a crate between
+    pickups; knock the carrier, take the crate, and it becomes a `hijack` load while the crew rams you) and `Clash`
+    (the team game: three a side, a crate at each base, first to 3 or 6 minutes; a knock over `CLASH.knock` drops a
+    carried crate). Traffic law (`LAW` in jobs.js, menu switch `law`, off by default): seen speeding, a seen crash
+    into traffic, or ramming a patrol makes the player `wanted` (patrols chase as for a load). Menu switch `crews`
+    (on). Tests: `node tests/clash.mjs`, `node tests/clashui.cjs`.
   - Build 43 (Michael 2026-12-12): town buildings all get pitched roofs (shops a low gable behind a cornice, tall
     blocks a hipped roof, flat-roof regions a 0.32 minimum pitch) and the garages a low gable. Menus: keys or a
     controller add the body class `padnav` (input.js), which draws an amber ring round the focused control; a tap or

@@ -261,15 +261,15 @@ export function createUI(g) {
       (() => { const d = g.dailyInfo(); return el('div', { class: 'daily' + (d.done ? ' done' : ''), id: 'dlg-daily' }, el('span', { class: 'lbl' }, d.done ? 'Daily challenge · done' : `Daily challenge · ${money(d.pay)}`), el('span', { class: 'dtext' }, d.text), el('span', { class: 'dprog' }, d.done ? (d.streak > 1 ? `Done. ${d.streak} days in a row. A new one tomorrow` : 'Done. A new one tomorrow') : d.progress + (d.streak > 0 ? ` · streak ${d.streak}` : ''))); })(),
       el('div', { class: 'actions' },
         el('button', { id: 'dlg-go', type: 'button', class: 'btn primary', onclick: () => g.resume() }, 'Back to driving'),
-        racing && !g.duoFree() && btn('dlg-restart', 'Restart race', () => g.restartRace()),
-        racing && btn('dlg-quit', g.duoFree() ? 'Back to one player' : 'Leave race', () => g.quitRace()),
+        racing && !g.duoFree() && (!g.lanRace() || g.lanHosting()) && btn('dlg-restart', g.lanRace() ? 'Restart race (everyone)' : 'Restart race', () => g.restartRace()),
+        racing && btn('dlg-quit', g.lanRace() ? (g.lanHosting() ? 'Back to the lobby (everyone)' : 'Back to the lobby') : g.duoFree() ? 'Back to one player' : 'Leave race', () => g.quitRace()),
         clash && btn('dlg-clash-quit', 'Leave the crate clash', () => g.quitClash()),
         btn('dlg-map', 'Map', () => g.map()),
         btn('dlg-goals', `Goals ${opt.goals.done}/${opt.goals.all}`, () => goals())),
       !racing && !clash && el('span', { class: 'lbl grp' }, 'Play'),
       !racing && !clash && el('div', { class: 'actions' },
         btn('dlg-clash', 'Crate clash (team)', () => g.startClash()),
-        btn('dlg-duo', 'Two players', () => duelSetup()),
+        btn('dlg-duo', g.lanInfo().role ? 'WiFi game (lobby)' : 'Multiplayer', () => (g.lanInfo().role ? lan() : duelSetup())),
         btn('dlg-school', 'Driving tests', () => school())),
       el('span', { class: 'lbl grp' }, 'Options'),
       el('div', { class: 'actions' },
@@ -418,7 +418,7 @@ export function createUI(g) {
     if (!info.cars.includes(duoPick.car)) duoPick.car = info.cars[0];
     const ev = info.events.find((e) => e.id === duoPick.ev), ci = info.cars.indexOf(duoPick.car);
     card('duel', [
-      el('span', { class: 'lbl' }, 'Same screen'), el('h2', { id: 'dlg-title' }, 'Two players'),
+      el('span', { class: 'lbl' }, 'Multiplayer'), el('h2', { id: 'dlg-title' }, 'Two players'),
       el('p', { class: 'note' }, info.touch && !info.pads ? 'Two players need a keyboard or game controllers (a computer, a TV browser, or a tablet with controllers).' : (() => { const b = g.binds(), K = (set, id) => (b[set][id] || []).map(keyName)[0] || '?', four = (set) => ['gas', 'left', 'brake', 'right'].map((id) => K(set, id)).join(' ');
         return `Player 1: ${four('keys')}, ${K('keys', 'hand')} to slide. Player 2: ${four('p2')}, ${K('p2', 'hand')} to slide. With controllers: two, one each; one, it goes to player 2. Change keys in the menu, Controls.`; })()),
       seg('Event', info.events.map((e) => ({ id: 'dlg-duo-' + e.id, text: e.short || e.name, on: e.id === duoPick.ev, pick: () => duelSetup({ ev: e.id }) }))),
@@ -431,6 +431,8 @@ export function createUI(g) {
       el('div', { class: 'actions' },
         el('button', { id: 'dlg-duo-go', type: 'button', class: 'btn primary', onclick: () => g.startDuel(duoPick.ev, duoPick.car) }, ev.free ? 'Start driving' : 'Start the race'),
         el('button', { id: 'dlg-duo-back', type: 'button', class: 'btn', onclick: () => g.duelBack() }, 'Back')),
+      el('span', { class: 'lbl grp' }, 'More players'),
+      el('div', { class: 'actions' }, el('button', { id: 'dlg-lan', type: 'button', class: 'btn', onclick: () => lan() }, 'WiFi game: up to 4 players on 2+ devices')),
     ], () => g.duelBack());
   }
   function duelResults(res, set) {
@@ -445,10 +447,69 @@ export function createUI(g) {
         el('button', { id: 'dlg-duo-done', type: 'button', class: 'btn', onclick: () => g.endDuel() }, 'Back to driving')),
     ], () => g.endDuel());
   }
+  // ---------- WiFi games (build 46): find, host or join, the lobby, and the results ----------
+  let lanEv = 'free', lanAddr = '';
+  function lan(sel) {
+    const L = g.lanInfo(), ci = L.cars.indexOf(L.p2), keep = document.activeElement && document.activeElement.id;
+    if (sel && sel.ev) lanEv = sel.ev;
+    if (!L.events.some((e) => e.id === lanEv)) lanEv = 'free';
+    if (L.can && !L.role) g.lanFind(true);
+    const here = el('div', { class: 'pick' }, el('span', { class: 'lbl' }, 'Players on this device'), el('div', { class: 'seg', role: 'group' },
+      ...[1, 2].map((n) => el('button', { id: 'lan-n' + n, type: 'button', 'aria-pressed': String(L.n === n), onclick: () => { g.lanSet({ n }); lan(); focusOn($('lan-n' + n)); } }, n === 1 ? 'One' : 'Two, split screen'))));
+    const p2 = L.n === 2 && el('div', { class: 'pick' }, el('span', { class: 'lbl' }, 'Second player here drives'), el('div', { class: 'seg' },
+      el('button', { id: 'lan-prev', type: 'button', 'aria-label': 'Previous car', onclick: () => { g.lanSet({ p2: L.cars[(ci - 1 + L.cars.length) % L.cars.length] }); lan(); focusOn($('lan-prev')); } }, '◀'),
+      el('button', { id: 'lan-car', type: 'button', 'aria-pressed': 'true' }, CARS[L.p2] ? CARS[L.p2].base.name : L.p2),
+      el('button', { id: 'lan-next', type: 'button', 'aria-label': 'Next car', onclick: () => { g.lanSet({ p2: L.cars[(ci + 1) % L.cars.length] }); lan(); focusOn($('lan-next')); } }, '▶')));
+    const msg = L.msg && el('p', { class: 'note warn', id: 'lan-msg' }, L.msg);
+    let parts;
+    if (!L.can) parts = [
+      el('p', { class: 'note' }, 'Games over WiFi need the Highline Run app on each device: Windows, Linux or Android. A web browser is not allowed to talk to other devices on the WiFi, so the browser version can only play two on one screen.'),
+      el('div', { class: 'actions' }, el('button', { id: 'dlg-back', type: 'button', class: 'btn primary', onclick: () => duelSetup() }, 'Back'))];
+    else if (!L.role) parts = [
+      el('p', { class: 'note' }, `Up to four players on the same WiFi, one or two on each device (two share a split screen; plug in or pair controllers). Windows, Linux and Android play together. One device hosts and picks the race; the others join. You play on ${L.region}.`),
+      here, p2, msg,
+      el('div', { class: 'actions' }, el('button', { id: 'lan-host', type: 'button', class: 'btn primary', onclick: () => g.lanHost() }, 'Host a game')),
+      el('span', { class: 'lbl grp' }, 'Games on this WiFi'),
+      L.games.length ? el('div', { class: 'actions lan-games' }, L.games.map((q, i) => el('button', { id: 'lan-game-' + i, type: 'button', class: 'btn', onclick: () => g.lanJoin(q.addr, q.port) }, `Join ${q.name} · ${q.players}/${q.max}`)))
+        : el('p', { class: 'note', id: 'lan-none' }, 'Looking... A game shows here a second or two after another device starts hosting.'),
+      el('div', { class: 'pick lan-addr' }, el('span', { class: 'lbl' }, 'Or join by address (shown on the host)'),
+        el('div', { class: 'seg' }, el('input', { id: 'lan-ip', type: 'text', inputmode: 'decimal', placeholder: '192.168.1.20', value: lanAddr, 'aria-label': 'Host address', oninput: (e) => { lanAddr = e.target.value.trim(); } }),
+          el('button', { id: 'lan-join', type: 'button', onclick: () => { const [a, pt] = lanAddr.split(':'); if (a) g.lanJoin(a, +pt || 47800); } }, 'Join'))),
+      el('div', { class: 'actions' }, el('button', { id: 'dlg-back', type: 'button', class: 'btn', onclick: () => { g.lanFind(false); duelSetup(); } }, 'Back'))];
+    else {
+      const rows = L.members.map((m, i) => [el('dt', { class: 'n' }, i ? 'Joined' : 'Host'), el('dd', { class: m.me ? 'you' : null }, m.name + (m.me ? ' (this device)' : '')), el('dd', { class: 't' }, m.n === 2 ? '2 players' : '1 player')]);
+      const ev = L.events.find((e) => e.id === lanEv);
+      parts = [
+        el('p', { class: 'note', id: 'lan-where' }, L.host ? `You are hosting on ${L.region}. Others on the WiFi see it under Multiplayer, WiFi game` + (L.addrs.length ? `, or can type ${L.addrs.join(' or ')}` + (L.port !== 47800 ? ':' + L.port : '') : '') + '.' : `In ${L.members[0] ? L.members[0].name : 'the host'}'s game. Waiting for the host to start.`),
+        el('dl', { class: 'rows', id: 'lan-members' }, rows),
+        el('p', { class: 'note' }, `${L.players} of ${L.max} players.`),
+        here, p2, msg,
+        L.host && seg('Event', L.events.map((e) => ({ id: 'lan-ev-' + e.id, text: e.short || e.name, on: e.id === lanEv, pick: () => lan({ ev: e.id }) }))),
+        L.host && el('p', { class: 'note' }, ev.free ? 'Open map: everyone drives anywhere together from the nearest road to you. No race and no clock.' : ev.name + (ev.laps > 1 ? ` · ${ev.laps} laps` : '') + '. No prize money, just bragging rights.'),
+        el('div', { class: 'actions' },
+          L.host && el('button', { id: 'lan-go', type: 'button', class: 'btn primary', onclick: () => g.lanStart(lanEv) }, ev.free ? 'Start driving' : 'Start the race'),
+          !L.host && L.racing && el('p', { class: 'note' }, 'A race is on. You join the next one.'),
+          el('button', { id: 'lan-leave', type: 'button', class: 'btn', onclick: () => { g.lanLeave(); lan(); } }, L.host ? 'Stop hosting' : 'Leave the game'),
+          el('button', { id: 'dlg-go', type: 'button', class: 'btn', onclick: () => g.resume() }, 'Drive while waiting')),
+      ];
+    }
+    card('lan', [el('span', { class: 'lbl' }, 'Multiplayer'), el('h2', { id: 'dlg-title' }, 'WiFi game'), ...parts], () => { g.lanFind(false); duelSetup(); });
+    if (keep && $(keep)) focusOn($(keep));
+  }
+  function lanResults(res) {
+    const host = g.lanHosting(), mine = res.filter((r) => r.mine);
+    card('duelres', [
+      el('span', { class: 'lbl' }, 'WiFi game'), el('h2', { id: 'dlg-title' }, res.length && res[0].time != null ? `${res[0].name} wins!` : 'Race over'),
+      el('dl', { class: 'rows', id: 'dlg-duo-table' }, res.map((r) => [el('dt', { class: 'n' }, PLACES[r.place - 1] || r.place + 'th'), el('dd', null, `${r.name} · ${r.device}`), el('dd', { class: 't' }, r.time != null ? clock(r.time) : r.gone ? 'Left' : 'Did not finish')])),
+      el('div', { class: 'actions' },
+        host && el('button', { id: 'dlg-duo-again', type: 'button', class: 'btn primary', onclick: () => g.restartRace() }, 'Race again'),
+        el('button', { id: 'lan-lobby', type: 'button', class: 'btn' + (host ? '' : ' primary'), onclick: () => g.lanQuit() }, host ? 'Back to the lobby (everyone)' : 'Back to the lobby')),
+    ], () => g.lanQuit());
+  }
   function showCount(text, go) { count.textContent = text; count.classList.toggle('go', !!go); count.classList.remove('show'); void count.offsetWidth; count.classList.add('show'); }
 
   return {
-    offer, cupOffer, results, standings, pause, settings, help, goals, showCount, duelSetup, duelResults, controls,
+    offer, cupOffer, results, standings, pause, settings, help, goals, showCount, duelSetup, duelResults, controls, lan, lanResults,
     padChanged() { if (kind === 'controls' && !modal.hidden && !ctlWait) { const f = document.activeElement && document.activeElement.id; controls(); if (f && $(f)) focusOn($(f)); } },
     openGarage(p) { place = p; tab = 'cars'; sel = S().car; $('g-place').textContent = p.name; garage.hidden = false; draw(); body.scrollTop = 0; focusOn($('g-leave')); },
     closeGarage() { garage.hidden = true; clearTimeout(statT); },

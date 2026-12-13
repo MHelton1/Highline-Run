@@ -302,6 +302,16 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     in a Capacitor 8 project in offline/.android/android (full screen, screen kept on, the game's icon). GitHub builds
     it with Gradle (.github/workflows/android.yml) and posts `Highline-Run-Android.apk` as the `android` Release. The
     signing key lives in a draft Release, see offline/android-key.sh; deleting it breaks updates over the installed app.
+  - Build 46 (Michael 2026-12-12 evening: "up to 4 player local multiplayer (same WiFi connection)", "cap at 2
+    players/device", "cross play ie. Windows, linux, and android"): `src/lan.js` (LanSession: lobby, slots, car states
+    relayed through the host, places, the host ends races; `lanHub()` is a pretend network for tests) over the apps'
+    network layers, `offline/app/lan.js` (Electron, Windows and Linux) and HrNative's net* methods (Android): TCP 47800
+    with one JSON object per line, UDP 47801 call-outs every second. Browsers cannot take part (a page may not open
+    connections to other devices). This device's players run in the same `Duel` as same-screen play (`opt.slots` puts
+    them on a 4-car grid, `opt.net` leaves the finish to the host); other devices' cars are drawn 0.1 s behind their
+    news and bumped into (`lanBump`, only this side feels it). `offline/build-linux.mjs` and .github/workflows/linux.yml
+    make the Linux app (Release `linux`). Tests: `node tests/lan.mjs`, `node tests/lanapp.mjs` (the Electron layer on
+    real sockets), `node tests/lanui.cjs` (two pages, one with two players).
   - Build 45 (Michael 2026-12-13: "no exit game button" in the Android app, "clean/group up the menu", "wireless
     controller support"): the pause menu keeps only what to do (map, goals, crate clash, two players, tests, photo,
     controls) and opens a Settings card (switches grouped Driving / World / Sound and screen / Testing and saves, ids

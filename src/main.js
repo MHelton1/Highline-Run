@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { buildWorld, SURF, HALF, SIZE } from './terrain.js';
-import { Vehicle, G } from './vehicle.js';
+import { Vehicle, G, collideCars } from './vehicle.js';
+import { LanSession, lanTransport, NET, NET_COLOURS } from './lan.js';
 import { CARS, PAINTS, FIND_IDS, buildSpec, stockTune, PATROL_SPEC, carRating, classText } from './cars.js';
 import { buildMud, buildTerrain, buildRoads, buildSpeedway, buildTrees, buildProps, buildSea, buildSky, buildFall, GROUND_FX, SKIES, buildSites, buildGarages, buildLines, makeBeam, buildCrates, buildBarn, buildRamps, buildTraps, buildRivers, buildBridges, buildTowns } from './scene.js';
 import { buildCar, setCarEnv, SHADE } from './carmodel.js';
@@ -453,6 +454,7 @@ function start(hot) {
     mode = 'roam'; armed = false; $('start').hidden = true; document.body.classList.add('playing'); audio.start(); setMenu(); canvas.focus();
     wake.set(true); if (S().tilt && coarse) setTilt(true);
     toast(RG.name, 2.6);
+    lanResume();
   }
   $('go').addEventListener('click', begin);
   addEventListener('keydown', (e) => { if (mode === 'title' && e.code === 'Space') { e.preventDefault(); begin(); } });
@@ -600,7 +602,7 @@ function start(hot) {
   // ---- two players, one screen: a head-to-head race, the screen split in two (side by side when wide, else stacked) ----
   let duel = null, car2 = null, vis2 = null, duelSet = null, duoDoneT = 0, duoHudT = 0;
   const duoUp = [0, 0], cam2 = new THREE.PerspectiveCamera(62, 1, camera.near, camera.far), cam2Dir = new THREE.Vector3(0, 0, 1);
-  const duoEl = $('duo'), duoP = [0, 1].map((i) => ({ box: $('duo-p' + i), speed: $('duo-s' + i), lbl: $('duo-l' + i), place: $('duo-n' + i), arrow: $('duo-a' + i), time: $('duo-t' + i) }));
+  const duoEl = $('duo'), duoP = [0, 1].map((i) => ({ who: $('duo-p' + i).querySelector('.who'), box: $('duo-p' + i), speed: $('duo-s' + i), lbl: $('duo-l' + i), place: $('duo-n' + i), arrow: $('duo-a' + i), time: $('duo-t' + i) }));
   const wideSplit = () => canvas.clientWidth >= canvas.clientHeight;
   // the open map for two: side by side on the nearest road to where player 1 is now
   function openMap2() { const r = world.nearestRoad(car.pos.x, car.pos.z); return { id: 'free', name: 'Open map', free: true, start: { x: r.x, z: r.z, yaw: r.yaw } }; }
@@ -619,7 +621,8 @@ function start(hot) {
   function dropDuel() {
     if (vis2) { scene.remove(vis2.car); vis2.dispose(); }
     vis2 = null; car2 = null; duel = null; input.duo = false; for (const b of gateBeams) b.visible = false;
-    document.body.classList.remove('duo'); duoEl.hidden = true;
+    dropLanCars(); duoP.forEach((P, i) => { P.box.style.removeProperty('--c'); P.who.textContent = P_NAMES[i]; }); duoEl.classList.remove('one');
+    document.body.classList.remove('duo', 'lan1'); duoEl.hidden = true;
     renderer.setScissorTest(false); const w = canvas.clientWidth, h = canvas.clientHeight; renderer.setViewport(0, 0, w, h); camera.aspect = w / h; camera.updateProjectionMatrix();
   }
   function endDuel() { ui.close(); dropDuel(); game.frozen = false; game.scatter(); for (const v of patrolVis) v.car.visible = true; mode = 'roam'; paused = false; armed = false; camSnap = true; hush(); setMenu(); canvas.focus(); }
@@ -628,23 +631,28 @@ function start(hot) {
       if (e.type === 'count') { ui.showCount(String(e.n)); audio.count(false); }
       else if (e.type === 'go') { ui.showCount('GO', true); audio.count(true); }
       else if (e.type === 'gate') audio.gate();
+      else if (e.type === 'home' && duel.net) { toast(`${duel.lanSlots[e.who].name} is home! ${clock(e.time)}`, 2.6); audio.chime([523, 659]); }
       else if (e.type === 'home') { toast(`${P_NAMES[e.who]} finishes ${e.place === 1 ? 'first' : 'second'}! ${clock(e.time)}`, 2.6); audio.chime(e.place === 1 ? [523, 659, 784, 1047] : [523, 659]); }
       else if (e.type === 'finish') duoDoneT = 2.2;
     }
   }
-  function duelStep(two) {        // one physics step for both cars
-    const kid = S().kid, a = kid ? kidInput(car, two[0], kidOut) : two[0], b = kid ? kidInput(car2, two[1], kidOut2) : two[1];   // kid mode drives both cars' pedals
-    car.step(STEP, duel.input(0, a)); car2.step(STEP, duel.input(1, b)); duel.step(STEP);
-    skids.car(car, 'p', two[0].handbrake); skids.car(car2, 'q', two[1].handbrake);
-    for (let i = 0; i < 2; i++) if (duel.bump[i] > 3) { hit(duel.bump[i] + 4); duel.bump[i] = 0; }
+  function duelStep(two) {        // one physics step for both cars (or the one car here, in a WiFi game)
+    const kid = S().kid, a = kid ? kidInput(car, two[0], kidOut) : two[0];   // kid mode drives both cars' pedals
+    car.step(STEP, duel.input(0, a));
+    if (car2) { const b = kid ? kidInput(car2, two[1], kidOut2) : two[1]; car2.step(STEP, duel.input(1, b)); }
+    if (lanCars.length) lanBump();
+    duel.step(STEP);
+    skids.car(car, 'p', two[0].handbrake); if (car2) skids.car(car2, 'q', two[1].handbrake);
+    for (let i = 0; i < duel.cars.length; i++) if (duel.bump[i] > 3) { hit(duel.bump[i] + 4); duel.bump[i] = 0; }
   }
   function duelTick(dt) {          // once per frame: the countdown, events, getting stuck players going again
     duel.update(dt); duelEvents();
-    [car, car2].forEach((c, i) => {
+    duel.cars.forEach((c, i) => {
       if (c.up.y < 0.35 && c.speed < 2) { duoUp[i] += dt; if (duoUp[i] > 1.5) { duoUp[i] = 0; c.place(c.pos.x, c.pos.z, Math.atan2(c.fwd.x, c.fwd.z), 1.0); } } else duoUp[i] = 0;
       if (world.sea != null && c.pos.y < world.waterAt(c.pos.x, c.pos.z) - 0.6) { duel.resetPlayer(i); audio.splash(); }
     });
     if (duoDoneT > 0 && (duoDoneT -= dt) <= 0) { mode = 'duelres'; ui.duelResults(duel.result, duelSet); setMenu(); }
+    if (lanDoneT > 0 && (lanDoneT -= dt) <= 0 && mode === 'duel') { mode = 'duelres'; ui.lanResults(lanRes); setMenu(); }
   }
   function chase2(dt) {            // player 2's chase camera
     const c = car2, v = new THREE.Vector3().copy(c.fwd).setY(0);
@@ -672,22 +680,144 @@ function start(hot) {
   }
   function duoHud() {
     if (!duel) return;
-    const pl = duel.places(), m = metric();
-    [car, car2].forEach((c, i) => {
+    const net = duel.net && lan, lp = net ? lan.places() : null, pl = net ? duel.lanSlots.map((s) => lp[s.slot] || 1) : duel.places(), m = metric();
+    duel.cars.forEach((c, i) => {
       const P = duoP[i], q = duel.players[i], g = duel.next(i);
       P.speed.textContent = Math.round(c.speed * (m ? 3.6 : 2.23694)) + (m ? ' km/h' : ' mph');
-      if (duel.free) {             // open map: how far apart the two are, and an arrow to the other car
-        const o = i ? car : car2, dx = o.pos.x - c.pos.x, dz = o.pos.z - c.pos.z, d = Math.hypot(dx, dz);
-        P.lbl.textContent = 'Open map · arrow to ' + P_NAMES[1 - i]; P.time.textContent = clock(duel.clock);
+      if (duel.free) {             // open map: how far apart the two are, and an arrow to the other car (the nearest one in a WiFi game)
+        let o = i ? car : car2, oname = P_NAMES[1 - i];
+        if (net) { o = null; let bd = 1e18; const others = [...duel.cars.filter((x) => x !== c).map((x) => [x, duel.lanSlots[duel.cars.indexOf(x)].name]), ...lanCars.filter((r) => r.vis.car.visible).map((r) => [r.veh, r.name])];
+          for (const [x, n] of others) { const d2 = (x.pos.x - c.pos.x) ** 2 + (x.pos.z - c.pos.z) ** 2; if (d2 < bd) { bd = d2; o = x; oname = n; } } }
+        if (!o) { P.lbl.textContent = 'Open map · waiting for the others'; P.place.textContent = ''; P.time.textContent = clock(duel.clock); P.arrow.style.visibility = 'hidden'; return; }
+        const dx = o.pos.x - c.pos.x, dz = o.pos.z - c.pos.z, d = Math.hypot(dx, dz);
+        P.lbl.textContent = 'Open map · arrow to ' + oname; P.time.textContent = clock(duel.clock);
         P.place.textContent = m ? (d < 1000 ? Math.round(d) + ' m' : (d / 1000).toFixed(1) + ' km') : (d < 161 ? Math.round(d * 3.28084) + ' ft' : (d / 1609.34).toFixed(1) + ' mi');
         P.arrow.style.visibility = 'visible'; P.arrow.style.transform = `rotate(${(-Math.atan2(dx * c.fwd.z - dz * c.fwd.x, dx * c.fwd.x + dz * c.fwd.z)).toFixed(2)}rad)`;
         return;
       }
       P.lbl.textContent = duel.state === 'count' ? 'Get ready' : q.time != null ? 'Finished' : `Checkpoint ${q.gate + 1} of ${duel.gates.length}` + (duel.laps > 1 ? ` · lap ${q.lap + 1} of ${duel.laps}` : '');
-      P.place.textContent = PLACES[pl[i] - 1]; P.time.textContent = clock(q.time != null ? q.time : duel.clock);
+      P.place.textContent = PLACES[pl[i] - 1] + (net ? ' of ' + lan.race.slots.filter((s) => !s.gone).length : ''); P.time.textContent = clock(q.time != null ? q.time : duel.clock);
       P.arrow.style.visibility = g ? 'visible' : 'hidden';
       if (g) { const dx = g.x - c.pos.x, dz = g.z - c.pos.z; P.arrow.style.transform = `rotate(${(-Math.atan2(dx * c.fwd.z - dz * c.fwd.x, dx * c.fwd.x + dz * c.fwd.z)).toFixed(2)}rad)`; }
     });
+  }
+  // ---- WiFi games (build 46, src/lan.js): up to four players on two or more devices, two at most per device. This
+  // device's players race in the same Duel as same-screen play (split screen when two sit here); the other devices'
+  // cars are drawn from what they send and bumped into, but driven by their own devices. ----
+  const lanTr = lanTransport();
+  let lan = null, lanCars = [], lanSendT = 0, lanMsg = '', lanP2 = null, lanN = 1, lanDoneT = 0, lanRes = null;
+  const lanPick = () => (lanP2 && S().cars[lanP2] ? lanP2 : Object.keys(S().cars).find((id) => id !== S().car) || S().car);
+  const lanMe = () => ({ name: lanTr ? lanTr.name : 'Device', region: world.region, build: 46, n: lanN, cars: [S().car, lanPick()].slice(0, lanN).map((id) => ({ id, paint: paintOf(id) })) });
+  function lanOpen() {
+    if (lan) return lan;
+    lan = new LanSession(lanTr, lanMe()); lanMsg = '';
+    const redraw = () => { if (ui.kind === 'lan') ui.lan(); };
+    lan.on.lobby = redraw; lan.on.found = redraw;
+    lan.on.welcome = (m) => {    // the host is on another map: go there, and come back into the game after the reload
+      if (m.region === world.region) return;
+      const g = lan.joinedAt; try { localStorage.setItem('hr-lan-join', JSON.stringify({ ...g, n: lanN, p2: lanP2, at: Date.now() })); } catch (_) {}
+      toast('Travelling to ' + (REGIONS[m.region] ? REGIONS[m.region].name : 'the host\'s map') + ' to join the game', 4);
+      lan.leave(); lan = null; travel(m.region);
+    };
+    lan.on.error = (why) => { lanMsg = why; lan.leave(); lan = null; redraw(); };
+    lan.on.left = (why) => { lanMsg = why; toast(why, 3); lan = null; if (duel && duel.net) endDuel(); redraw(); };
+    lan.on.start = startLan;
+    lan.on.car = lanHeard;
+    lan.on.done = (res) => { if (!duel || !duel.net) return; lanRes = res; duel.state = 'done'; lanDoneT = 2.2; const me = res.find((r) => duel.lanSlots.some((s) => s.slot === r.slot)); if (me) audio.chime(me.place === 1 ? [523, 659, 784, 1047] : [523, 659]); };
+    lan.on.end = () => { if (duel && duel.net) { endDuel(); pause(); if (paused) ui.lan(); } };
+    return lan;
+  }
+  function lanHost() { lanOpen(); lanMsg = ''; if (lanFinding) { lanFinding = false; lan.find(false); } return lan.host().then(() => { if (ui.kind === 'lan') ui.lan(); }).catch((e) => { lanMsg = 'Could not start a game here: ' + (e && e.message || e); lan.leave(); lan = null; if (ui.kind === 'lan') ui.lan(); }); }
+  function lanJoin(addr, port) {
+    lanOpen(); if (lanFinding) { lanFinding = false; lan.find(false); } lanMsg = 'Joining...'; lan.joinedAt = { addr, port }; if (ui.kind === 'lan') ui.lan();
+    return lan.join(addr, port).then(() => { lanMsg = ''; if (ui.kind === 'lan') ui.lan(); }).catch((e) => { lanMsg = (e && e.message) || 'Could not reach that game'; if (lan) lan.leave(); lan = null; if (ui.kind === 'lan') ui.lan(); });
+  }
+  // leaving a WiFi race: the host takes everyone back to the lobby; anyone else goes back to it alone (the host stops
+  // waiting for their cars after NET.quiet seconds)
+  function lanQuit() { if (lan && lan.isHost) { lan.end(); return; } if (duel && duel.net) endDuel(); pause(); if (paused) ui.lan(); }
+  function lanLeave() { lanFinding = false; if (lan) { if (lan.isHost && lan.race) lan.end(); lan.leave(); lan = null; } if (duel && duel.net) endDuel(); }
+  function lanSet(ch) { if ('n' in ch) lanN = Math.max(1, Math.min(2, ch.n)); if ('p2' in ch) lanP2 = ch.p2; if (lan) lan.setMe({ n: lanN, cars: lanMe().cars }); }
+  // a race (or the open map) starts: this device's players on their grid slots, everyone else's cars from the network
+  function startLan(r) {
+    const mine = r.slots.filter((s) => s.member === lan.id); if (!mine.length) return;
+    const def = r.ev === 'free' ? { id: 'free', name: 'Open map', free: true, start: r.at } : races.find((d) => d.id === r.ev);
+    if (!def || !def.start && !def.path && !def.free) { toast('That race is not on this map', 3); return; }
+    if (game.job) { game.endJob(false, 'late'); game.events.length = 0; }
+    if (mode === 'garage') leaveGarage();
+    ui.close(); clearRace(); dropDuel(); dropClash(); traffic.clear(); closeMap(); if (PH.on) closePhoto();
+    const two = mine.length > 1;
+    if (two) { const id = S().cars[mine[1].car] ? mine[1].car : S().car; car2 = new Vehicle(world, specOf(id)); vis2 = buildCar(car2.spec, { paint: mine[1].paint || paintOf(id), number: mine[1].slot + 1 }); scene.add(vis2.car); }
+    duel = new Duel(world, def, two ? [car, car2] : [car], { slots: mine.map((s) => s.slot), net: true }); duel.lanSlots = mine;
+    for (const s of r.slots) if (s.member !== lan.id) {
+      const id = CARS[s.car] ? s.car : 'hatch', veh = new Vehicle(world, buildSpec(id)), v = buildCar(veh.spec, { paint: s.paint || PAINTS[CARS[id].paint].hex, number: s.slot + 1 });
+      v.car.visible = false; scene.add(v.car); lanCars.push({ slot: s.slot, name: s.name, veh, vis: v, buf: [] });
+    }
+    duelSet = { def, p2: two ? mine[1].car : null, lan: true }; game.frozen = true; input.duo = two; lanRes = null; lanDoneT = 0;
+    for (const v of patrolVis) v.car.visible = false;
+    document.body.classList.toggle('duo', two); document.body.classList.toggle('lan1', !two); duoEl.hidden = false; duoEl.classList.toggle('one', !two); duoDoneT = 0; duoUp[0] = duoUp[1] = 0;
+    mine.forEach((s, i) => { duoP[i].box.style.setProperty('--c', NET_COLOURS[s.slot]); duoP[i].who.textContent = s.name; });
+    mode = 'duel'; paused = false; camSnap = true;
+    if (two) { cam2Dir.copy(car2.fwd).setY(0).normalize(); cam2.position.copy(car2.pos).addScaledVector(cam2Dir, -7).add(new THREE.Vector3(0, 2.7, 0)); }
+    toast(def.free ? 'Open map with ' + r.slots.length + ' players' : def.name + ' · ' + r.slots.length + ' players', 2.4);
+    hush(); setMenu(); canvas.focus();
+  }
+  function dropLanCars() { for (const r of lanCars) { scene.remove(r.vis.car); r.vis.dispose(); } lanCars = []; }
+  function lanHeard(slot, m) {
+    const r = lanCars.find((c) => c.slot === slot); if (!r || !m.p || !m.q) return;
+    r.buf.push({ t: performance.now() / 1000, p: m.p, q: m.q, v: m.v || [0, 0, 0], st: m.st || 0, b: !!m.b });
+    if (r.buf.length > 40) r.buf.shift();
+  }
+  const lq0 = new THREE.Quaternion(), lq1 = new THREE.Quaternion();
+  // where each other car is: NET.delay behind the newest news, between two of them; a little ahead from its speed if the
+  // news is late (never more than a quarter of a second)
+  function lanPlace(now) {
+    const t = now / 1000 - NET.delay;
+    for (const r of lanCars) {
+      const b = r.buf; if (!b.length) continue;
+      let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--;
+      const B = b[i], A = b[i - 1], c = r.veh;
+      if (A && A.t <= t && B.t > A.t) {
+        const k = Math.min(1, (t - A.t) / (B.t - A.t));
+        c.pos.set(A.p[0] + (B.p[0] - A.p[0]) * k, A.p[1] + (B.p[1] - A.p[1]) * k, A.p[2] + (B.p[2] - A.p[2]) * k);
+        lq0.set(A.q[0], A.q[1], A.q[2], A.q[3]); lq1.set(B.q[0], B.q[1], B.q[2], B.q[3]); c.quat.slerpQuaternions(lq0, lq1, k);
+      } else {
+        const ahead = Math.max(0, Math.min(0.25, t - B.t));
+        c.pos.set(B.p[0] + B.v[0] * ahead, B.p[1] + B.v[1] * ahead, B.p[2] + B.v[2] * ahead); c.quat.set(B.q[0], B.q[1], B.q[2], B.q[3]);
+      }
+      c.vel.set(B.v[0], B.v[1], B.v[2]); c.speed = c.vel.length(); c.steer = B.st; c.brakeOn = B.b; c.angVel.set(0, 0, 0);
+      c.up.set(0, 1, 0).applyQuaternion(c.quat); c.fwd.set(0, 0, 1).applyQuaternion(c.quat); c.left.set(1, 0, 0).applyQuaternion(c.quat);
+      c.prevPos.copy(c.pos); c.prevQuat.copy(c.quat); r.vis.car.visible = true;
+    }
+  }
+  // this device's cars, 20 times a second
+  const r2 = (x) => Math.round(x * 100) / 100, r4 = (x) => Math.round(x * 1e4) / 1e4;
+  function lanSend(dt) {
+    if (!lan || !duel || !duel.net || (lanSendT -= dt) > 0) return;
+    lanSendT = 1 / NET.rate;
+    lan.sendCars(duel.cars.map((c, i) => ({ s: duel.lanSlots[i].slot, p: [r2(c.pos.x), r2(c.pos.y), r2(c.pos.z)], q: [r4(c.quat.x), r4(c.quat.y), r4(c.quat.z), r4(c.quat.w)], v: [r2(c.vel.x), r2(c.vel.y), r2(c.vel.z)], st: r4(c.steer), b: c.brakeOn ? 1 : 0, g: Math.round(duel.progress(i)), time: duel.players[i].time })));
+  }
+  // bumping into the other devices' cars: only this device's car feels it here (theirs feel it on their own device)
+  function lanBump() {
+    for (const r of lanCars) {
+      if (!r.vis.car.visible) continue;
+      duel.cars.forEach((c, i) => { const h = collideCars(c, r.veh); if (h > 3) duel.bump[i] = Math.max(duel.bump[i], h); });
+    }
+  }
+  const lanInfo = () => {
+    const m = lan ? lan.members : [];
+    return { can: !!lanTr, kind: lanTr ? lanTr.kind : null, role: lan ? lan.role : null, host: !!(lan && lan.isHost), addrs: lan ? lan.addrs || [] : [], port: lan ? lan.port : NET.port,
+      members: m.map((q) => ({ name: q.name, n: q.n, me: q.id === lan.id, cars: (q.cars || []).map((c) => (CARS[c.id] ? CARS[c.id].base.name : c.id)) })), players: m.reduce((a, q) => a + q.n, 0), max: NET.max,
+      games: lan ? [...lan.games.values()] : [], msg: lanMsg, n: lanN, p2: lanPick(), cars: Object.keys(S().cars), p1: S().car, region: REGIONS[world.region].name, racing: !!(lan && lan.race && !lan.race.over),
+      events: [{ id: 'free', name: 'Open map', short: 'Open map', free: true }, ...races.filter((d) => !d.school).map((d) => ({ id: d.id, name: d.name, short: d.short || d.name, laps: d.laps || 1 }))] };
+  };
+  function lanStart(ev) { if (!lan || !lan.isHost) return; lan.setMe({ n: lanN, cars: lanMe().cars }); const r = world.nearestRoad(car.pos.x, car.pos.z); lan.start(ev, ev === 'free' ? { x: r.x, z: r.z, yaw: r.yaw } : null); }
+  let lanFinding = false;
+  function lanFind(on) { if (!lanTr) return; if (!lan) lanFinding = false; if (on === lanFinding) return; lanOpen(); if (lan.role && on) return; lanFinding = on; lan.find(on); }
+  // back from another map's reload: join the game that sent us here
+  function lanResume() {
+    let j = null; try { j = JSON.parse(localStorage.getItem('hr-lan-join') || 'null'); localStorage.removeItem('hr-lan-join'); } catch (_) {}
+    if (!j || !lanTr || Date.now() - j.at > 120000) return;
+    lanN = j.n || 1; lanP2 = j.p2 || null; pause(); ui.lan(); lanJoin(j.addr, j.port);
   }
   function raceEvents() {
     for (const e of race.events.splice(0)) {
@@ -904,7 +1034,8 @@ function start(hot) {
     raceDone: endRace, raceAgain: () => startRace(race.def),
     pickCup: () => { if (mode === 'offer') { lastRace.ring = 'cup'; ui.cupOffer(groupOf(races.find((d) => d.base === CUP_ROUNDS[0]))); } }, cupInfo, startCup, dropCup: () => { S().cup = null; store.commit(); },
     nextCupRound: () => { const c = myCup(); if (c) startRace(cupRound(races, world.region, c.round), c.lv); else endRace(); },
-    racing: () => mode === 'race' || mode === 'duel', clashing: () => !!clash, startClash, quitClash: endClash, lawOn: () => !!S().law, crewsOn: () => S().crews !== false, resume, restartRace: () => (duel ? startDuel(duelSet.def, duelSet.p2) : startRace(race.def)), quitRace: () => (duel ? endDuel() : endRace()),
+    racing: () => mode === 'race' || mode === 'duel', clashing: () => !!clash, startClash, quitClash: endClash, lawOn: () => !!S().law, crewsOn: () => S().crews !== false, resume, restartRace: () => (duel && duel.net ? lanStart(duelSet.def.id) : duel ? startDuel(duelSet.def, duelSet.p2) : startRace(race.def)), quitRace: () => (duel && duel.net ? lanQuit() : duel ? endDuel() : endRace()),
+    lanInfo, lanHost, lanJoin, lanLeave, lanSet, lanStart, lanFind, lanQuit: () => lanQuit(), lanRace: () => !!(duel && duel.net), lanHosting: () => !!(lan && lan.isHost),
     duelInfo: () => ({ events: [{ id: 'free', name: 'Open map', short: 'Open map', free: true }, ...races.map((d) => ({ id: d.id, name: d.name, short: d.short || d.name, laps: d.laps || 1 }))], cars: Object.keys(S().cars), p1: S().car, touch: coarse, pads: input.pads || 0 }),
     fullInfo: () => ({ can: full.can, on: full.on, desk: !!desk, app: !!nat, exit: !!(desk || nat) }), toggleFull: () => full.toggle(), quit: () => { if (desk) { store.commit(); desk.quit(); } else if (nat) { store.commit(); natExit(); } },
     startDuel: (evId, carId) => startDuel(evId === 'free' ? openMap2() : races.find((d) => d.id === evId), carId), duoFree: () => !!(duel && duel.free), endDuel,
@@ -1125,7 +1256,7 @@ function start(hot) {
     else if (S().cruise && (mode === 'roam' || mode === 'race' || mode === 'clash')) inp = cruiseInput(inp);
     if (S().damage && !S().kid && (mode === 'roam' || mode === 'clash' || (mode === 'race' && race && !race.def.school))) { const own = S().cars[S().car]; if (own && own.dmg) inp = damagedInput(inp, own, car.speed, clockT); }
     acc += dt; thumpT -= dt; if (mode !== 'roam') nitro.on = false;
-    const two = mode === 'duel' || mode === 'duelres' ? input.poll2() : null;
+    const two = mode === 'duel' || mode === 'duelres' ? (car2 ? input.poll2() : [inp]) : null;
     while (acc >= STEP) {
       acc -= STEP;
       if (two) { duelStep(two); continue; }
@@ -1232,7 +1363,8 @@ function start(hot) {
     const live = driving(), racing = mode === 'race' || mode === 'results';
 
     // cars
-    pose(car, vis, dt); vis.cargo.visible = !!game.job; const duo = !!duel; if (duo) pose(car2, vis2, dt);
+    pose(car, vis, dt); vis.cargo.visible = !!game.job; const duo = !!duel; if (car2) pose(car2, vis2, dt);
+    if (lan) { lan.tick(dt); lanSend(dt); } if (lanCars.length) { lanPlace(now); for (const r of lanCars) if (r.vis.car.visible) pose(r.veh, r.vis, dt); }
     const flash = Math.floor(now / 160) % 2;
     if (!racing && !duo) patrolVis.forEach((v, i) => { v.car.visible = !clash && i < game.patrols.length; });
     if (!racing && !duo) game.patrols.forEach((pt, i) => { if (!patrolVis[i]) return; pose(pt.car, patrolVis[i], dt); const on = pt.mode === 'chase' || pt.mode === 'block'; patrolVis[i].bar[0].color.setHex(on && flash ? 0xff2a1a : 0x551111); patrolVis[i].bar[1].color.setHex(on && !flash ? 0x2a55ff : 0x111155); });
@@ -1260,9 +1392,9 @@ function start(hot) {
     showTraffic(dt);
     // checkpoint lights
     const pulse = 0.45 + 0.15 * Math.sin(now / 300), free = !racing && !duo && !game.job;
-    if (duo) [0, 1].forEach((i) => {   // each player's next checkpoint: player 1 cyan, player 2 orange
-      const gt = duel.next(i), b = gateBeams[i]; b.visible = !!gt; if (!gt) return;
-      b.position.set(gt.x, gt.y, gt.z); b.scale.set(gt.r / 10, 1, gt.r / 10); const c = i ? 0xff9a3c : 0x62dcea;
+    if (duo) [0, 1].forEach((i) => {   // each player's next checkpoint: player 1 cyan, player 2 orange (in a WiFi game, each one's colour)
+      const gt = i < duel.cars.length ? duel.next(i) : null, b = gateBeams[i]; b.visible = !!gt; if (!gt) return;
+      b.position.set(gt.x, gt.y, gt.z); b.scale.set(gt.r / 10, 1, gt.r / 10); const c = duel.net ? parseInt(NET_COLOURS[duel.lanSlots[i].slot].slice(1), 16) : i ? 0xff9a3c : 0x62dcea;
       b.userData.beam.material.color.setHex(c); b.userData.ring.material.color.setHex(c); b.userData.beam.material.opacity = pulse + 0.1;
     });
     if (racing) [race.next, race.after].forEach((gt, i) => {
@@ -1277,7 +1409,7 @@ function start(hot) {
       if (d > 0.45) { smokeAcc += dt * (d - 0.35) * 14; while (smokeAcc > 1) { smokeAcc -= 1; const s2 = spawn(), u = s2.userData, B = car.spec.box; s2.position.copy(car.pos).addScaledVector(car.fwd, B.z * 0.7).addScaledVector(car.up, B.y1 * 0.8);
         s2.material.color.setHex(d > 0.75 ? 0x3a3a3c : 0x8a8a8c); u.life = u.max = 1.1 + Math.random() * 0.8; u.size = 0.7; u.vy = 1.2 + Math.random(); u.vx = car.vel.x * 0.3; u.vz = car.vel.z * 0.3; u.alpha = 0.5; s2.visible = true; } }
     }
-    if (live) { trail(car, dt, 40); if (mode === 'race') for (const r of race.rivals) trail(r.car, dt, 16); if (duo) trail(car2, dt, 40); }
+    if (live) { trail(car, dt, 40); if (mode === 'race') for (const r of race.rivals) trail(r.car, dt, 16); if (car2) trail(car2, dt, 40); }
     for (const d of dust) { if (!d.visible) continue; const u = d.userData; if (!paused) u.life -= dt; if (u.life <= 0) { d.visible = false; continue; } const t = 1 - u.life / u.max; if (!paused) { u.vy -= (u.g || 0) * dt; d.position.x += (u.vx || 0) * dt; d.position.y += u.vy * dt; d.position.z += (u.vz || 0) * dt;
       if (u.kind === 'mud' && u.vy < 0) { const gy = world.sample(d.position.x, d.position.z) + 0.12; if (d.position.y < gy) { d.position.y = gy; u.vx = u.vz = u.vy = 0; u.g = 0; } } }   /* mud lands and stays on the ground */ const sc = (0.8 + t * (u.grow ?? 4.5)) * u.size; d.scale.set(sc, sc, 1); d.material.opacity = (u.alpha ?? 0.42) * (u.kind === 'mud' ? 1 - t * t : 1 - t) * Math.min(1, t * (u.kind === 'mud' ? 30 : 8)); }
 
@@ -1311,7 +1443,7 @@ function start(hot) {
     fall.update(WX.cur.part, WX.cur.partAmt, camera.position, now / 1000, Math.min(1, L.si / 2.4 + 0.15));
     skids.flush();
     { const on = nitro.on && mode === 'roam' && !paused; for (const f of flames) { f.visible = on; if (on) { const k = 0.75 + Math.random() * 0.55; f.scale.set(1, 1, k); } } }
-    if (duo) { chase2(dt); renderDuo(); } else renderer.render(scene, camera);
+    if (duo && car2) { chase2(dt); renderDuo(); } else renderer.render(scene, camera);
 
     audio.update({ nitro: nitro.on, rpm: car.rpm, throttle: live ? (race ? race.input(inp) : inp).throttle : 0, speed: car.speed, slip: car.slip, loose: car.surf !== SURF.ASPHALT ? 1 : 0, grounded: car.grounded, gear: car.gear,
       live: live || mode === 'results', heat: !racing && game.heat, nearest: game.nearest, now,
@@ -1399,7 +1531,7 @@ function start(hot) {
     Object.assign(cruiseOut, inp); cruiseOut.throttle = auto; return cruiseOut;
   }
   const advance = (sec, inp = { steer: 0, throttle: 0, brake: 0, handbrake: false, analog: true }) => { for (let f = 0; f < sec * 60; f++) simulate(1 / 60, inp); };
-  window.__game = { get clash() { return clash; }, startClash, endClash, get crewVis() { return crewVis.length; }, traffic, schoolTests, declineRace, leaveGarage, toggleSetting, crash, trail, showCar, trueAgain, get shownAt() { return shownAt; }, startDuel, endDuel, get duel() { return duel; }, get car2() { return car2; }, duoHud, get dustKinds() { const k = {}; for (const d of dust) if (d.visible) k[d.userData.kind] = (k[d.userData.kind] || 0) + 1; return k; }, daily, dailyInfo, skids, get flames() { return flames.map((f) => f.visible); }, tipContext, get tip() { return tipEl.hidden ? null : $('tip-text').textContent; }, tipTick, nitro, showNitro, traps, drift, stunts, mapView: VIEW, bigmap: MAP, openMap, closeMap, setNav, navPts, get nav() { return nav; }, photo: PH, openPhoto, closePhoto, snap, tilt, wake, setTilt, startCup, cupInfo, get raceNote() { return raceNote; }, finds, findCheck, get crates() { return crateVis.map((v) => v.visible); }, get barnCar() { return !!barnVis; }, weather: WX, setWeather, turnWeather, get fog() { return [scene.fog.near, scene.fog.far]; }, checkGoals: () => { goalT = 0; checkGoals(0); }, goalNews, audio, setTime, applyLook, day: DAY, get night() { return night; }, get headlight() { return headlight ? headlight.intensity : null; }, car, world, begin, input, camera, game, store, ui, races, zones, advance, openGarage, openOffer, startRace, endRace, pause, resume,
+  window.__game = { get lan() { return lan; }, get lanCars() { return lanCars; }, lanOpen, startLan, lanHeard, lanInfo, get lanTr() { return lanTr; }, get clash() { return clash; }, startClash, endClash, get crewVis() { return crewVis.length; }, traffic, schoolTests, declineRace, leaveGarage, toggleSetting, crash, trail, showCar, trueAgain, get shownAt() { return shownAt; }, startDuel, endDuel, get duel() { return duel; }, get car2() { return car2; }, duoHud, get dustKinds() { const k = {}; for (const d of dust) if (d.visible) k[d.userData.kind] = (k[d.userData.kind] || 0) + 1; return k; }, daily, dailyInfo, skids, get flames() { return flames.map((f) => f.visible); }, tipContext, get tip() { return tipEl.hidden ? null : $('tip-text').textContent; }, tipTick, nitro, showNitro, traps, drift, stunts, mapView: VIEW, bigmap: MAP, openMap, closeMap, setNav, navPts, get nav() { return nav; }, photo: PH, openPhoto, closePhoto, snap, tilt, wake, setTilt, startCup, cupInfo, get raceNote() { return raceNote; }, finds, findCheck, get crates() { return crateVis.map((v) => v.visible); }, get barnCar() { return !!barnVis; }, weather: WX, setWeather, turnWeather, get fog() { return [scene.fog.near, scene.fog.far]; }, checkGoals: () => { goalT = 0; checkGoals(0); }, goalNews, audio, setTime, applyLook, day: DAY, get night() { return night; }, get headlight() { return headlight ? headlight.intensity : null; }, car, world, begin, input, camera, game, store, ui, races, zones, advance, openGarage, openOffer, startRace, endRace, pause, resume,
     pinQuality(q) { quality = q; locked = true; applyQuality(); },
     get drawn() { const r = renderer.info.render; return { quality, locked, shadows: sun.castShadow, triangles: r.triangles, calls: r.calls, small: smallMeshes.reduce((n, m) => n + m.count, 0), smallShown: smallMeshes.reduce((n, m) => n + (m.visible ? m.count : 0), 0) }; },
     get ghost() { return ghost && { time: ghost.time, n: ghost.n, splits: ghost.splits.length, shown: !!ghostVis && ghostVis.car.visible, pos: ghostVis ? ghostVis.car.position.toArray().map(Math.round) : null }; },

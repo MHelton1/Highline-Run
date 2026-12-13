@@ -7,3 +7,5 @@ Highline Run for Windows. Plays with no internet. Built automatically from the l
 - Progress is saved on the PC, separate from the browser version at https://mhelton1.github.io/Highline-Run/.
 
 `offline.html` is the same game as a single file that you can open in any browser with no internet.
+
+**WiFi games** (menu, Multiplayer, WiFi game): up to 4 players on the same WiFi, 1 or 2 per device, with Android and Linux too. The first time you host, Windows asks whether to let Highline Run use the network: tick **Private networks** and click **Allow**.

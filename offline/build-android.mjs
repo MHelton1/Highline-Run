@@ -9,7 +9,7 @@ import { execFileSync } from 'child_process';
 import { deflateSync } from 'zlib';
 import { offlinePage } from './page.mjs';
 
-const CAP = '8.7.1', APP_ID = 'run.highline.game', NAME = 'Highline Run', VERSION = '1.45.1';
+const CAP = '8.7.1', APP_ID = 'run.highline.game', NAME = 'Highline Run', VERSION = '1.46.0';
 const here = (p) => new URL(p, import.meta.url).pathname;
 const root = here('.android'), and = root + '/android', res = and + '/app/src/main/res';
 const run = (cmd, args) => execFileSync(cmd, args, { cwd: root, stdio: 'inherit' });
@@ -248,13 +248,41 @@ public class MainActivity extends BridgeActivity implements InputManager.InputDe
   }
 }
 `);
-// the Exit game button in the menu calls this (Capacitor.nativePromise('HrNative', 'exit') in src/main.js)
+// the Exit game button and WiFi games (build 46; the same messages as offline/app/lan.js, see src/lan.js) call this
 writeFileSync(javaDir + '/HrNative.java', `package ${APP_ID};
 
+import android.content.Context;
+import android.net.wifi.WifiManager;
+import android.os.Build;
+import android.webkit.WebView;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.InterfaceAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.json.JSONObject;
 
 @CapacitorPlugin(name = "HrNative")
 public class HrNative extends Plugin {
@@ -263,8 +291,186 @@ public class HrNative extends Plugin {
     call.resolve();
     getActivity().runOnUiThread(() -> getActivity().finishAndRemoveTask());
   }
+
+  // ---- WiFi games: TCP 47800 (or the next free even port) for the game, UDP 47801 for "a game is here" ----
+  private static final int PORT = 47800, FIND = 47801;
+  private ServerSocket server;
+  private final Map<Integer, Socket> peers = new ConcurrentHashMap<>();
+  private final AtomicInteger nextId = new AtomicInteger(1);
+  private volatile Socket conn;
+  private volatile byte[] beacon;
+  private volatile boolean beaconOn = false;
+  private DatagramSocket ear;
+  private WifiManager.MulticastLock lock;
+  private final ExecutorService out = Executors.newSingleThreadExecutor();
+
+  private void emit(JSONObject ev) {
+    WebView wv = getBridge() == null ? null : getBridge().getWebView();
+    if (wv == null) return;
+    final String js = "window.__hrNet&&window.__hrNet(" + ev.toString() + ")";
+    wv.post(() -> wv.evaluateJavascript(js, null));
+  }
+  private JSONObject ev(String type) { JSONObject o = new JSONObject(); try { o.put("type", type); } catch (Exception ignored) {} return o; }
+  private void readLines(Socket s, int from) {
+    try {
+      BufferedReader r = new BufferedReader(new InputStreamReader(s.getInputStream(), StandardCharsets.UTF_8));
+      String l;
+      while ((l = r.readLine()) != null) { if (l.isEmpty()) continue; JSONObject o = ev("msg"); o.put("from", from); o.put("data", l); emit(o); }
+    } catch (Exception ignored) {}
+  }
+  private List<InterfaceAddress> addrs() {
+    List<InterfaceAddress> list = new ArrayList<>();
+    try {
+      for (NetworkInterface ni : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+        if (!ni.isUp() || ni.isLoopback()) continue;
+        for (InterfaceAddress a : ni.getInterfaceAddresses()) if (a.getAddress() instanceof Inet4Address) list.add(a);
+      }
+    } catch (Exception ignored) {}
+    return list;
+  }
+  private void hold(boolean on) {
+    try {
+      if (on && lock == null) { WifiManager w = (WifiManager) getContext().getApplicationContext().getSystemService(Context.WIFI_SERVICE); lock = w.createMulticastLock("highline"); lock.setReferenceCounted(false); lock.acquire(); }
+      else if (!on && lock != null) { lock.release(); lock = null; }
+    } catch (Exception ignored) {}
+  }
+  private synchronized void stopAll() {
+    beaconOn = false;
+    if (server != null) { try { server.close(); } catch (Exception ignored) {} server = null; }
+    for (Socket s : peers.values()) { try { s.close(); } catch (Exception ignored) {} }
+    peers.clear();
+    Socket c = conn; conn = null;
+    if (c != null) { try { c.close(); } catch (Exception ignored) {} }
+  }
+
+  @PluginMethod
+  public void netName(PluginCall call) { JSObject r = new JSObject(); r.put("name", (Build.MODEL == null ? "Phone" : Build.MODEL)); call.resolve(r); }
+
+  @PluginMethod
+  public void netHost(PluginCall call) {
+    try {
+      JSONObject info = new JSONObject(call.getString("info", "{}"));
+      if (server == null) {
+        stopAll();
+        ServerSocket ss = null; int port = PORT;
+        while (ss == null) {
+          try { ss = new ServerSocket(); ss.setReuseAddress(true); ss.bind(new InetSocketAddress(port)); }
+          catch (Exception e) { ss = null; port += 2; if (port > PORT + 8) throw e; }
+        }
+        server = ss;
+        final ServerSocket srv = ss;
+        new Thread(() -> {
+          while (!srv.isClosed()) {
+            try {
+              Socket s = srv.accept(); s.setTcpNoDelay(true);
+              int id = nextId.getAndIncrement(); peers.put(id, s);
+              JSONObject o = ev("peer"); o.put("id", id); o.put("on", true); o.put("addr", s.getInetAddress().getHostAddress()); emit(o);
+              new Thread(() -> {
+                readLines(s, id);
+                if (peers.remove(id) != null) { try { JSONObject g = ev("peer"); g.put("id", id); g.put("on", false); emit(g); } catch (Exception ignored) {} }
+              }).start();
+            } catch (Exception e) { break; }
+          }
+        }).start();
+        hold(true);
+        beaconOn = true;
+        new Thread(() -> {
+          try (DatagramSocket u = new DatagramSocket()) {
+            u.setBroadcast(true);
+            while (beaconOn) {
+              byte[] b = beacon;
+              if (b != null) {
+                List<InetAddress> to = new ArrayList<>();
+                to.add(InetAddress.getByName("255.255.255.255"));
+                for (InterfaceAddress a : addrs()) if (a.getBroadcast() != null) to.add(a.getBroadcast());
+                for (InetAddress a : to) { try { u.send(new DatagramPacket(b, b.length, a, FIND)); } catch (Exception ignored) {} }
+              }
+              Thread.sleep(1000);
+            }
+          } catch (Exception ignored) {}
+        }).start();
+      }
+      JSONObject m = new JSONObject(); m.put("hr", 1); m.put("port", server.getLocalPort()); m.put("info", info);
+      beacon = m.toString().getBytes(StandardCharsets.UTF_8);
+      JSObject r = new JSObject(); JSArray list = new JSArray();
+      for (InterfaceAddress a : addrs()) list.put(a.getAddress().getHostAddress());
+      r.put("addrs", list); r.put("port", server.getLocalPort());
+      call.resolve(r);
+    } catch (Exception e) { call.reject("Could not start a game here: " + e.getMessage()); }
+  }
+
+  @PluginMethod
+  public void netFind(PluginCall call) {
+    boolean on = Boolean.TRUE.equals(call.getBoolean("on", false));
+    if (ear != null) { ear.close(); ear = null; }
+    if (on) {
+      try {
+        hold(true);
+        DatagramSocket d = new DatagramSocket(null); d.setReuseAddress(true); d.setBroadcast(true); d.bind(new InetSocketAddress(FIND));
+        ear = d;
+        new Thread(() -> {
+          byte[] buf = new byte[4096];
+          while (!d.isClosed()) {
+            try {
+              DatagramPacket p = new DatagramPacket(buf, buf.length); d.receive(p);
+              JSONObject m = new JSONObject(new String(p.getData(), 0, p.getLength(), StandardCharsets.UTF_8));
+              if (m.optInt("hr") != 1) continue;
+              JSONObject o = ev("found"); o.put("addr", p.getAddress().getHostAddress()); o.put("port", m.optInt("port", PORT)); o.put("info", m.optJSONObject("info")); emit(o);
+            } catch (Exception e) { if (d.isClosed()) break; }
+          }
+        }).start();
+      } catch (Exception e) { call.reject("Could not look for games: " + e.getMessage()); return; }
+    } else if (server == null) hold(false);
+    call.resolve();
+  }
+
+  @PluginMethod
+  public void netJoin(PluginCall call) {
+    String addr = call.getString("addr", ""); int port = call.getInt("port", PORT);
+    stopAll();
+    try {
+      Socket s = new Socket(); s.connect(new InetSocketAddress(addr, port), 5000); s.setTcpNoDelay(true);
+      conn = s;
+      new Thread(() -> {
+        readLines(s, 0);
+        if (conn == s) { conn = null; try { JSONObject o = ev("closed"); o.put("why", "The host left the game"); emit(o); } catch (Exception ignored) {} }
+      }).start();
+      call.resolve();
+    } catch (Exception e) { call.reject("Could not reach " + addr); }
+  }
+
+  @PluginMethod
+  public void netSend(PluginCall call) {
+    final int to = call.getInt("to", -1);
+    final byte[] line = (call.getString("text", "").replace('\\n', ' ') + "\\n").getBytes(StandardCharsets.UTF_8);
+    call.resolve();
+    out.execute(() -> {
+      Socket c = conn;
+      try {
+        if (c != null) { c.getOutputStream().write(line); return; }
+        if (to == -1) { for (Socket s : peers.values()) { try { s.getOutputStream().write(line); } catch (Exception ignored) {} } }
+        else { Socket s = peers.get(to); if (s != null) s.getOutputStream().write(line); }
+      } catch (Exception ignored) {}
+    });
+  }
+
+  @PluginMethod
+  public void netLeave(PluginCall call) {
+    stopAll();
+    if (ear != null) { ear.close(); ear = null; }
+    hold(false);
+    call.resolve();
+  }
 }
 `);
+
+// permissions for WiFi games: see the network, and hear other devices' "a game is here" call-outs
+{
+  const mf = and + '/app/src/main/AndroidManifest.xml';
+  let m = readFileSync(mf, 'utf8');
+  for (const p of ['ACCESS_NETWORK_STATE', 'ACCESS_WIFI_STATE', 'CHANGE_WIFI_MULTICAST_STATE']) if (!m.includes('android.permission.' + p)) m = m.replace('<application', `<uses-permission android:name="android.permission.${p}" />\n    <application`);
+  writeFileSync(mf, m);
+}
 
 // 4. the game's icon (offline/icons, also used for Windows) in place of Capacitor's, and a plain dark splash
 const icon = readFileSync(here('icons/icon-256.png'));

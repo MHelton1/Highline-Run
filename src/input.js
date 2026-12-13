@@ -29,6 +29,7 @@ export function createInput(touchRoot, canvas) {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (menu) {
       const t = document.activeElement, slider = t && t.type === 'range', n = NAV[e.code];
+      if (t && t.tagName === 'INPUT' && t.type === 'text' && e.code !== 'Escape') return;   // typing an address
       if (e.code === 'Escape' || actions[e.code] === 'pause') { e.preventDefault(); if (!e.repeat) fire('pause'); }
       else if (n) { if (slider && n[0]) return; e.preventDefault(); fire('nav', n[0], n[1]); }          // a slider keeps its own left and right
       else if (e.code === 'Enter' && !(t && (t.tagName === 'BUTTON' || t.tagName === 'INPUT'))) { e.preventDefault(); fire('accept'); }

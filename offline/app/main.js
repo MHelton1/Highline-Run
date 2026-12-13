@@ -1,6 +1,7 @@
-// Highline Run for Windows: the same single-page game in its own window, no internet needed. Saves stay on this PC.
+// Highline Run for Windows and Linux: the same single-page game in its own window, no internet needed. Saves stay on this PC.
 const { app, BrowserWindow, Menu, shell, ipcMain } = require('electron');
 const path = require('path');
+const lan = require('./lan.js');
 
 app.setName('Highline Run');
 Menu.setApplicationMenu(null);
@@ -27,6 +28,8 @@ function open() {
 ipcMain.handle('fullscreen', (e, on) => { const w = BrowserWindow.fromWebContents(e.sender); if (!w) return false; w.setFullScreen(on == null ? !w.isFullScreen() : !!on); return w.isFullScreen(); });
 ipcMain.handle('isFullscreen', (e) => { const w = BrowserWindow.fromWebContents(e.sender); return !!(w && w.isFullScreen()); });
 ipcMain.on('quit', () => app.quit());
+// games over the WiFi (offline/app/lan.js): the page asks, events go back to the window that asked
+lan.setup(ipcMain, (wc, ev) => { if (!wc.isDestroyed()) wc.send('net', ev); });
 
 if (!app.requestSingleInstanceLock()) app.quit();
 else {

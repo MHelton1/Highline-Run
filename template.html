@@ -257,7 +257,10 @@ body.kid #tg, body.kid #th { display: none; }
 .binds .slot:focus-visible { outline: 3px solid var(--paper); outline-offset: 2px; }
 #ctl-msg { min-height: 1.3em; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; } .actions .btn { flex: 1 1 150px; }
-.dialog.pause .actions { display: grid; grid-template-columns: 1fr 1fr; } .dialog.pause .actions .btn { font-size: 15.5px; padding: 9px 8px; } .dialog.pause #dlg-go { grid-column: 1 / -1; font-size: 17px; padding: 10px 16px; }
+.dialog.pause .actions, .dialog.settings .actions { display: grid; grid-template-columns: 1fr 1fr; } .dialog.pause .actions .btn, .dialog.settings .actions .btn { font-size: 15.5px; padding: 9px 8px; } .dialog.pause #dlg-go { grid-column: 1 / -1; font-size: 17px; padding: 10px 16px; }
+.dialog.settings { border-top-color: var(--amber); } .dialog.help { border-top-color: var(--amber); }
+.dialog .lbl.grp { margin: 4px 0 -4px; color: var(--amber); }
+.dialog.settings .btn.on { background: transparent; color: var(--paper); border-color: var(--green); box-shadow: inset 4px 0 0 var(--green); }
 .dialog .keys { padding: 10px 12px; font-size: 13px; border: 1px solid var(--line); border-radius: 8px; }
 
 @media (max-width: 700px) and (orientation: portrait) {
@@ -272,7 +275,7 @@ body.kid #tg, body.kid #th { display: none; }
   .g-head h2 { font-size: 24px; } #g-cash { font-size: 21px; } .tabs button { padding: 5px 4px; font-size: 14px; }
   .stats { grid-template-columns: auto 1fr auto auto 1fr auto; padding: 7px 9px; gap: 5px 8px; } .stats .val { min-width: 0; }
   .g-foot .btn { padding: 7px 12px; }
-  .dialog { padding: 14px; gap: 8px; } .dialog h2 { font-size: 30px; } .dialog .keys { display: none; }
+  .dialog { padding: 14px; gap: 8px; } .dialog h2 { font-size: 30px; } .dialog .keys { display: none; } .dialog.help .keys { display: block; }
   #count { top: 14%; font-size: 110px; }
 }
 /* very short windows (a phone held sideways inside an app's frame): smaller controls and instruments */
@@ -405,16 +408,17 @@ body.duo .hud > :not(#toast) { visibility: hidden; } body.duo #touch, body.duo #
       <h1>Highline <em>Run</em></h1>
       <p class="intro">Open-world driving across three maps and a bonus speedway. Run cargo past the patrols, buy and tune cars at the garages, race, and hunt for hidden finds.</p>
       <section class="news card" aria-labelledby="news-h">
-        <h2 id="news-h"><span class="lbl">New in build 44</span></h2>
+        <h2 id="news-h"><span class="lbl">New in build 45</span></h2>
         <ul>
-          <li>Crate clash: you and two allies against a rival crew, steal their crate and bring it home (menu)</li>
-          <li>Rival crews haul crates near you: ram the crate car, grab the crate, deliver it while they chase you</li>
-          <li>Traffic law switch in the menu: patrols chase you for speeding, crashes they see and ramming them</li>
+          <li>A tidier menu: things to do up front, every switch on a Settings page in groups, key help under How to play</li>
+          <li>Android app: an Exit game button, the back button opens and closes the menu, Bluetooth controllers work</li>
+          <li>The controller's B button now steps back one menu page instead of closing the menu</li>
         </ul>
       </section>
       <details class="news card">
         <summary>Earlier updates</summary>
         <ul>
+          <li><b>44</b> Crate clash team game, rival crews hauling crates, a traffic law switch</li>
           <li><b>43</b> Roofs on every building, controller focus ring in menus, no posts in junctions, cargo pays more than drifting</li>
           <li><b>42</b> Banked figure 8 and dirt oval, rutted mud bog, prairie trails, the Stormrunner R, tougher Hard rivals, nitro when outclassed</li>
           <li><b>41</b> Dirt figure 8 and mud bog, Sundown dirt oval, a garage in Sundown Flats, traffic keeps to the roads</li>

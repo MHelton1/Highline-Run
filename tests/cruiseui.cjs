@@ -11,7 +11,7 @@ const path = require('path');
   await p.goto('file://' + path.join(__dirname, '..', 'dist', 'local.html') + '#r=desert');
   await p.waitForSelector('#go:not([hidden])', { timeout: 240000 });
   await p.click('#go'); await p.evaluate(() => { const g = window.__game; g.pinQuality(1); g.setWeather('clear'); g.traffic.on = false; g.store.data.traffic = false; });
-  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300); await p.click('#dlg-settings'); await p.waitForTimeout(200);
   const before = await p.evaluate(() => document.getElementById('dlg-cruise').textContent);
   await p.click('#dlg-cruise'); await p.waitForTimeout(300);
   const after = await p.evaluate(() => ({ label: document.getElementById('dlg-cruise').textContent, saved: window.__game.store.data.cruise }));

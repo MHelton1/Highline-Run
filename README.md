@@ -302,6 +302,14 @@ HUD text, light visibility and the shade under cars only refresh on a drawn fram
     in a Capacitor 8 project in offline/.android/android (full screen, screen kept on, the game's icon). GitHub builds
     it with Gradle (.github/workflows/android.yml) and posts `Highline-Run-Android.apk` as the `android` Release. The
     signing key lives in a draft Release, see offline/android-key.sh; deleting it breaks updates over the installed app.
+  - Build 45 (Michael 2026-12-13: "no exit game button" in the Android app, "clean/group up the menu", "wireless
+    controller support"): the pause menu keeps only what to do (map, goals, crate clash, two players, tests, photo,
+    controls) and opens a Settings card (switches grouped Driving / World / Sound and screen / Testing and saves, ids
+    unchanged, each switch redraws the card) and a How to play card. Controller B (`back`) steps up one card. In the
+    Android app (`window.Capacitor`), Exit calls the app's own `HrNative.exit`, the back button asks `window.__hrBack`
+    (up a level, menu while driving, 'exit' on the start screen), and MainActivity reads controllers (a WebView passes
+    none to the page) and sends them to `window.__hrPad` in the standard layout; input.js uses those when
+    `navigator.getGamepads()` is empty.
   - Build 44 (Michael 2026-12-12: "cops come after you when breaking traffic laws in free roam", "rival groups, team
     ctf where you have allies"): `src/crews.js` holds `Runner` (a cross-country computer driver: `route()` for far
     fixed goals, straight at near or moving ones, unsticks itself), `CrewRun` (a crew of two hauls a crate between

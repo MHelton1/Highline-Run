@@ -159,10 +159,24 @@ export function createInput(touchRoot, canvas) {
   // gamepad buttons come from the bindings; in menus the face buttons pick and go back (A picks on Xbox and on Switch,
   // which sit in different places), the D-pad and left stick move, the shoulders change tabs
   const dz = (v) => Math.abs(v) < 0.12 ? 0 : (v - Math.sign(v) * 0.12) / 0.88;
+  // controllers: the browser's own list, or in the Android app the ones its MainActivity reports through window.__hrPad
+  // (an Android WebView does not pass Bluetooth controllers to pages), already in the standard button layout
+  let native = [];
+  if (typeof window !== 'undefined') window.__hrPad = (list) => {
+    const had = native.length;
+    native = (list || []).map((p, i) => ({ id: String(p.id || 'Controller'), index: i, connected: true, mapping: 'standard', axes: (p.axes || []).map(Number), buttons: (p.buttons || []).map((v) => ({ value: +v || 0, pressed: v > 0.5, touched: v > 0 })) }));
+    if (native.length !== had) { try { dispatchEvent(new Event(native.length > had ? 'gamepadconnected' : 'gamepaddisconnected')); } catch (_) {} }
+  };
+  const padList = () => {
+    let a = [];
+    try { a = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected); } catch (_) {}
+    return a.length ? a : native;
+  };
+  Object.defineProperty(state, 'pads', { get: () => padList().length });
   state.on = (name, fn) => { listeners[name] = fn; };
   state.setBinds = setBinds; Object.defineProperty(state, 'binds', { get: () => B });
-  state.padKind = () => { try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.connected) return styleOf(B.style, p.id); } catch (_) {} return styleOf(B.style, ''); };
-  state.padName = () => { try { for (const p of navigator.getGamepads ? navigator.getGamepads() : []) if (p && p.connected) return p.id; } catch (_) {} return ''; };
+  state.padKind = () => { const p = padList()[0]; return styleOf(B.style, p ? p.id : ''); };
+  state.padName = () => { const p = padList()[0]; return p ? p.id : ''; };
   // wait for the next key (kind 'key') or controller button (kind 'pad'); done(value) gets the code or button number,
   // null to clear the slot, or undefined if cancelled (Escape, or 6 s with no button)
   state.capture = (kind, done) => { endCapture(undefined); capture = { kind, done, armed: false, until: performance.now() + 6000 }; keys.clear(); };
@@ -179,7 +193,7 @@ export function createInput(touchRoot, canvas) {
     const T = state.tilt;
     if (T && T.on && !touch.left && !touch.right && !menu) { steer = Math.sign(T.steer) * Math.pow(Math.abs(T.steer), 1.3); analog = true; }
     let gp = null, all = [];
-    try { all = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected); gp = all[0] || null; } catch (_) {}
+    all = padList(); gp = all[0] || null;
     state.pad = !!gp;
     if (capture && capture.kind === 'pad') {   // binding a button: wait until every button is up, then take the next one pressed
       let down = -1;
@@ -228,9 +242,8 @@ export function createInput(touchRoot, canvas) {
       { steer: mine(K.left) - mine(K.right), throttle: mine(K.gas), brake: mine(K.brake), handbrake: !!mine(K.hand), analog: false },
       { steer: anyKey(Q.left) - anyKey(Q.right), throttle: anyKey(Q.gas), brake: anyKey(Q.brake), handbrake: !!anyKey(Q.hand), analog: false },
     ];
-    let pads = [];
-    try { pads = [...(navigator.getGamepads ? navigator.getGamepads() : [])].filter((p) => p && p.connected); } catch (_) {}
-    const slot = pads.length >= 2 ? [pads[0], pads[1]] : [null, pads[0] || null];
+    const list = padList();
+    const slot = list.length >= 2 ? [list[0], list[1]] : [null, list[0] || null];
     slot.forEach((gp, i) => {
       if (!gp) return;
       const b = (n) => gp.buttons[n] ? gp.buttons[n].value : 0, o = out[i], P = B.pad, most = (list) => list.reduce((m, n) => Math.max(m, b(n)), 0);
@@ -241,7 +254,6 @@ export function createInput(touchRoot, canvas) {
       if (most(P.left) > 0.5) o.steer = 1; if (most(P.right) > 0.5) o.steer = -1;
       o.throttle = Math.max(o.throttle, most(P.gas)); o.brake = Math.max(o.brake, most(P.brake)); if (most(P.hand) > 0.5) o.handbrake = true;
     });
-    state.pads = pads.length;
     if (menu) for (const o of out) { o.steer = o.throttle = o.brake = 0; o.handbrake = false; }
     return out;
   };

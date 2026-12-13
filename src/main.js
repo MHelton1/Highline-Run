@@ -906,7 +906,7 @@ function start(hot) {
     nextCupRound: () => { const c = myCup(); if (c) startRace(cupRound(races, world.region, c.round), c.lv); else endRace(); },
     racing: () => mode === 'race' || mode === 'duel', clashing: () => !!clash, startClash, quitClash: endClash, lawOn: () => !!S().law, crewsOn: () => S().crews !== false, resume, restartRace: () => (duel ? startDuel(duelSet.def, duelSet.p2) : startRace(race.def)), quitRace: () => (duel ? endDuel() : endRace()),
     duelInfo: () => ({ events: [{ id: 'free', name: 'Open map', short: 'Open map', free: true }, ...races.map((d) => ({ id: d.id, name: d.name, short: d.short || d.name, laps: d.laps || 1 }))], cars: Object.keys(S().cars), p1: S().car, touch: coarse, pads: input.pads || 0 }),
-    fullInfo: () => ({ can: full.can, on: full.on, desk: !!desk }), toggleFull: () => full.toggle(), quit: () => { if (desk) { store.commit(); desk.quit(); } },
+    fullInfo: () => ({ can: full.can, on: full.on, desk: !!desk, app: !!nat, exit: !!(desk || nat) }), toggleFull: () => full.toggle(), quit: () => { if (desk) { store.commit(); desk.quit(); } else if (nat) { store.commit(); natExit(); } },
     startDuel: (evId, carId) => startDuel(evId === 'free' ? openMap2() : races.find((d) => d.id === evId), carId), duoFree: () => !!(duel && duel.free), endDuel,
     binds: () => input.binds, capture: (kind, done) => input.capture(kind, done), cancelCapture: () => input.cancelCapture(), padInfo: () => ({ name: input.padName(), kind: input.padKind() }),
     setBind: (set, id, slot, v) => { const from = setBind(input.binds, set, id, slot, v); saveBinds(); return from; }, resetBinds: (set) => { resetSet(input.binds, set); saveBinds(); },
@@ -914,7 +914,7 @@ function start(hot) {
     options: () => ({ metric: metric(), muted: S().muted, music: S().music, tod: TOD_NAME[S().tod], weather: WEATHER_MODE_NAME[S().weather], goals: (() => { const a = allGoals(S()); return { done: a.filter((q) => S().done.includes(q.id)).length, all: a.length }; })(), fps: showFps, kid: S().kid, touch: coarse, tilt: S().tilt, canBuzz: canBuzz(), buzz: S().buzz }), toggleKid: () => setKid(!S().kid),
     toggleUnits: setUnits, toggleMute: setMute, toggleMusic: setMusic, nextWeather: () => { setWeather(WEATHER_MODES[(WEATHER_MODES.indexOf(S().weather) + 1) % WEATHER_MODES.length]); store.commit(); }, ghostTime, setGhost: (on) => { S().ghost = on; store.commit(); }, nextTime: () => { setTime(TOD[(TOD.indexOf(S().tod) + 1) % TOD.length]); store.commit(); }, toggleFps: () => { showFps = !showFps; if (!showFps) $('fps').textContent = ''; },
     findHints, findCars: () => FIND_IDS, showNitro,
-    toggleTilt: () => setTilt(!S().tilt).then(() => { if (paused) ui.pause(); }), toggleBuzz: () => { S().buzz = !S().buzz; store.commit(); if (S().buzz) buzz(40); },
+    toggleTilt: () => setTilt(!S().tilt).then(() => { if (paused) ui.redraw(); }), toggleBuzz: () => { S().buzz = !S().buzz; store.commit(); if (S().buzz) buzz(40); },
     photo: openPhoto, map: openMap, dailyInfo, tipsOn: () => S().tipsOn, cruiseOn: () => !!S().cruise, toggleCruise: () => { S().cruise = !S().cruise; store.commit(); toast(S().cruise ? (S().kid ? 'Auto throttle on (kid mode keeps its own speed while it is on)' : 'Auto throttle on: up to 80 mph. Press the throttle to go faster, brake to slow down') : 'Auto throttle off', 3); }, schoolTests: () => schoolTests, startTest: (id) => { const d = schoolTests.find((q) => q.id === id); if (!d) return; if (game.job) { toast('Deliver or lose the cargo first', 2.4); return; } if (duel) endDuel(); startRace(d, 1); }, toggleSetting, trafficOn: () => S().traffic !== false, toggleTraffic: () => { S().traffic = S().traffic === false; store.commit(); if (!S().traffic) traffic.clear(); }, toggleTips: () => { const s = S(); s.tipsOn = !s.tipsOn; if (s.tipsOn) { s.tips = []; tipSince = TIP_GAP - 8; } else hideTip(); store.commit(); },
     testCash: () => { S().cash += 10000; store.commit(); audio.buy(); }, resetProgress,
     bonusOpen: () => bonusOpen(S()), testBonus: () => { S().bonus = true; store.commit(); unlockBonus(); goalT = 0; audio.buy(); },
@@ -929,23 +929,26 @@ function start(hot) {
   // full screen: in the Windows app through the app itself (window.desktop, see offline/app/preload.js), in a browser
   // where it allows it from inside the viewer's frame (not on iPhone, which has no full screen for pages)
   const desk = typeof window !== 'undefined' && window.desktop && typeof window.desktop.fullscreen === 'function' ? window.desktop : null;
+  // the Android app (offline/build-android.mjs): always full screen; Exit and the phone's back button talk to its MainActivity
+  const nat = !desk && typeof window !== 'undefined' && window.Capacitor && typeof window.Capacitor.getPlatform === 'function' && window.Capacitor.getPlatform() === 'android' ? window.Capacitor : null;
+  const natExit = () => { try { const p = nat.nativePromise('HrNative', 'exit', {}); if (p && p.catch) p.catch(() => {}); } catch (_) {} };
   const full = { can: false, on: false, toggle: () => {} };
   { const de = document.documentElement, req = de.requestFullscreen || de.webkitRequestFullscreen, fb = $('fullbtn');
     const mark = () => { fb.textContent = full.on ? '✕' : '⛶'; fb.setAttribute('aria-label', full.on ? 'Leave full screen' : 'Full screen'); };
     if (desk) {
       full.can = true; fb.hidden = false;
-      full.toggle = () => Promise.resolve(desk.fullscreen()).then((v) => { full.on = !!v; mark(); if (paused) ui.pause(); }).catch(() => {});
+      full.toggle = () => Promise.resolve(desk.fullscreen()).then((v) => { full.on = !!v; mark(); if (paused) ui.redraw(); }).catch(() => {});
       Promise.resolve(desk.isFullscreen()).then((v) => { full.on = !!v; mark(); }).catch(() => {});
       addEventListener('resize', () => Promise.resolve(desk.isFullscreen()).then((v) => { if (full.on !== !!v) { full.on = !!v; mark(); } }).catch(() => {}));
-    } else if (req && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
+    } else if (!nat && req && (document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
       const on = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
       full.can = true; fb.hidden = false;
       full.toggle = () => { try { if (on()) (document.exitFullscreen || document.webkitExitFullscreen).call(document); else { const r = req.call(de); if (r && r.catch) r.catch(() => { fb.hidden = true; full.can = false; }); } } catch (_) { fb.hidden = true; full.can = false; } };
-      const sync = () => { full.on = on(); mark(); if (paused && ui.kind === 'pause') ui.pause(); };
+      const sync = () => { full.on = on(); mark(); if (paused) ui.redraw(); };
       document.addEventListener('fullscreenchange', sync); document.addEventListener('webkitfullscreenchange', sync);
     }
     fb.addEventListener('click', () => { full.toggle(); canvas.focus(); });
-    if (desk) { const q = $('quitbtn'); if (q) { q.hidden = false; q.addEventListener('click', () => desk.quit()); } }
+    if (desk || nat) { const q = $('quitbtn'); if (q) { q.hidden = false; q.addEventListener('click', () => { store.commit(); if (desk) desk.quit(); else natExit(); }); } }
   }
   input.on('action', useZone);
   input.on('reset', () => {
@@ -965,7 +968,17 @@ function start(hot) {
   input.on('map', () => { if (MAP.on) closeMap(); else if (driving() && mode !== 'duel') openMap(); });
   input.on('photo', () => { if (driving() && mode !== 'duel') { pause(); openPhoto(); } else if (PH.on) closePhoto(); });
   input.on('pause', () => { if (MAP.on) { closeMap(); return; } if (PH.on) { if (!$('shot').hidden) $('shot').hidden = true; else closePhoto(); return; } if (paused) resume(); else if (driving()) pause(); else if (mode !== 'title') ui.back(); });
-  input.on('back', () => { if (MAP.on) { closeMap(); return; } if (PH.on) { closePhoto(); return; } if (paused) resume(); else ui.back(); });
+  input.on('back', () => { if (MAP.on) { closeMap(); return; } if (PH.on) { closePhoto(); return; } if (paused) { if (ui.kind) ui.back(); else resume(); } else ui.back(); });
+  // the phone's back button in the Android app: up one level, open the menu while driving, and leave the app from the
+  // start screen (MainActivity asks this and closes the app when it answers 'exit')
+  if (typeof window !== 'undefined') window.__hrBack = () => {
+    if (MAP.on) closeMap(); else if (PH.on) { if (!$('shot').hidden) $('shot').hidden = true; else closePhoto(); }
+    else if (paused) { if (ui.kind) ui.back(); else resume(); }
+    else if (driving()) pause();
+    else if (mode === 'title' && !ui.kind) return 'exit';
+    else ui.back();
+    return 'ok';
+  };
   input.on('accept', () => { if (mode === 'title') begin(); else ui.accept(); });
   input.on('nav', (dx, dy) => { if (mode !== 'title') ui.nav(dx, dy); });
   input.on('tab', (d) => ui.tab(d));

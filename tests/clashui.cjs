@@ -12,8 +12,8 @@ let bad = 0; const check = (name, ok, info) => { console.log(name.padEnd(12), ok
   await p.evaluate(() => window.__game.pinQuality(1));
   await p.click('#go');
   // menu switches
-  await p.keyboard.press('Escape'); await p.waitForSelector('#dlg-law');
-  check('switches', await p.evaluate(() => [document.querySelector('#dlg-law').textContent, document.querySelector('#dlg-crews').textContent, !!document.querySelector('#dlg-clash')].join('|')) === 'Traffic law off|Rival crews on|true');
+  await p.keyboard.press('Escape'); await p.waitForSelector('#dlg-clash'); await p.click('#dlg-settings'); await p.waitForSelector('#dlg-law');
+  check('switches', await p.evaluate(() => [document.querySelector('#dlg-law').textContent, document.querySelector('#dlg-crews').textContent].join('|')) === 'Traffic law off|Rival crews on');
   await p.click('#dlg-law'); check('law on', await p.evaluate(() => window.__game.store.data.law === true));
   await p.click('#dlg-go');
   // a crew run, started now

@@ -25,7 +25,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   await p.goto('file://' + path.join(__dirname, '..', 'dist', 'local.html'));
   await p.waitForSelector('#go:not([hidden])', { timeout: 180000 });
   await p.tap('#go'); await p.evaluate(() => window.__game.pinQuality(2));
-  await p.tap('#menubtn'); await p.waitForTimeout(400);
+  await p.tap('#menubtn'); await p.waitForTimeout(400); await p.tap('#dlg-settings'); await p.waitForTimeout(400);
   const before = await p.evaluate(() => ({ tilt: (document.getElementById('dlg-tilt') || {}).textContent, buzz: (document.getElementById('dlg-buzz') || {}).textContent }));
   check('menu', before.tilt === 'Steering: buttons' && before.buzz === 'Vibration on', before);
   await p.tap('#dlg-tilt'); await p.waitForFunction(() => window.__game.store.data.tilt === true && /tilt$/.test((document.getElementById('dlg-tilt') || {}).textContent || ''), null, { timeout: 15000 }).catch(() => {});

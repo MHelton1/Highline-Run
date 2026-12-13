@@ -23,7 +23,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   const plain0 = await run(true);
   await p.evaluate(() => { const g = window.__game; g.ui && 0; }); 
   // buy it in the garage
-  await p.evaluate(() => { const g = window.__game; g.pause(); document.getElementById('dlg-cash').click(); g.resume(); g.openGarage(g.zones.find((z) => z.kind === 'garage').g); });
+  await p.evaluate(() => { const g = window.__game; g.pause(); document.getElementById('dlg-settings').click(); document.getElementById('dlg-cash').click(); g.resume(); g.openGarage(g.zones.find((z) => z.kind === 'garage').g); });
   await p.waitForTimeout(400); await tap('#g-tab-up'); await p.waitForTimeout(300);
   const btn = await p.evaluate(() => document.getElementById('g-nitro').textContent);
   await tap('#g-nitro'); await p.waitForTimeout(300);

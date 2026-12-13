@@ -17,7 +17,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   const st = () => p.evaluate(() => { const g = window.__game, W = g.weather; return { setting: g.store.data.weather, now: W.now, t: +W.t.toFixed(2), grip: g.world.weatherGrip ? g.world.weatherGrip.map((v) => +v.toFixed(2)) : null, fog: g.fog.map(Math.round), sight: +(g.game.sight ?? 1).toFixed(2), label: (document.getElementById('dlg-weather') || {}).textContent, region: g.world.region }; });
   const s0 = await st();
   check('start', s0.setting === 'auto' && s0.now === 'clear' && s0.grip === null && s0.fog.join() === '260,3000', s0);
-  const press = async () => { await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(250); await tap('#dlg-weather'); await p.waitForTimeout(250); const l = (await st()).label; await p.evaluate(() => window.__game.resume()); return l; };
+  const press = async () => { await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(250); await tap('#dlg-settings'); await p.waitForTimeout(250); await tap('#dlg-weather'); await p.waitForTimeout(250); const l = (await st()).label; await p.evaluate(() => window.__game.resume()); return l; };
   const l1 = await press(), l2 = await press();
   // the storm blends in over twenty seconds of game time: hurry it along
   await p.evaluate(() => { const W = window.__game.weather; W.t = 0.97; }); await p.waitForTimeout(2500);

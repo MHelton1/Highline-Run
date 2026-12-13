@@ -29,7 +29,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   const seen = await p.evaluate(() => window.__game.store.data.tips.slice());
   check('saved', Array.isArray(seen) && seen[0] === 'start' && seen.length === 2, seen);
   // switch off from the menu
-  await tap('#menubtn'); await p.waitForTimeout(400);
+  await tap('#menubtn'); await p.waitForTimeout(400); await tap('#dlg-settings'); await p.waitForTimeout(300);
   const lbl = await p.evaluate(() => document.getElementById('dlg-tips').textContent);
   await tap('#dlg-tips'); await p.waitForTimeout(300);
   const lbl2 = await p.evaluate(() => document.getElementById('dlg-tips').textContent);
@@ -37,7 +37,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   const t4 = await tick(120);
   check('off', lbl === 'Tips on' && lbl2 === 'Tips off' && t4 === null, { lbl, lbl2, t4 });
   // back on: they start again from the top
-  await tap('#menubtn'); await p.waitForTimeout(400); await tap('#dlg-tips'); await p.waitForTimeout(300); await tap('#dlg-go'); await p.waitForTimeout(300);
+  await tap('#menubtn'); await p.waitForTimeout(400); await tap('#dlg-settings'); await p.waitForTimeout(300); await tap('#dlg-tips'); await p.waitForTimeout(300); await tap('#dlg-go'); await p.waitForTimeout(300);
   await p.waitForFunction(() => !document.getElementById('toast').classList.contains('show'), null, { timeout: 20000 }).catch(() => {});
   const t5 = await tick(12);
   check('reset', /amber light/.test(t5 || ''), t5);

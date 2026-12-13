@@ -25,7 +25,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
     await p.waitForTimeout(800);
     const on = await level(), amb = await level(2, 'amb');
     const st = await p.evaluate(() => ({ state: window.__game.audio.state, music: window.__game.audio.musicOn }));
-    await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(300);
+    await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(300); await tap('#dlg-settings'); await p.waitForTimeout(300);
     const label1 = await p.evaluate(() => document.getElementById('dlg-music').textContent);
     await tap('#dlg-music'); await p.waitForTimeout(300);
     const label2 = await p.evaluate(() => document.getElementById('dlg-music').textContent);

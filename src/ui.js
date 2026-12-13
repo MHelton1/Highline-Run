@@ -250,57 +250,88 @@ export function createUI(g) {
     t.replaceChildren(...race.table().flatMap((r, i) => [el('dt', { class: 'n' + (r.you ? ' you' : '') }, PLACES[i]), el('dd', { class: r.you ? 'you' : null }, r.you ? 'You' : `#${r.num} ${r.name}`), el('dd', { class: 't' + (r.you ? ' you' : '') }, r.time != null ? clock(r.time) : 'Still racing')]));
   }
 
+  // the menu (build 45): the things to do on the first card, every switch on a Settings card in groups, key help on its own card
   function pause() {
-    const racing = g.racing(), opt = g.options(), s = S();
+    const racing = g.racing(), opt = g.options(), clash = g.clashing();
     armed = false;
+    const btn = (id, text, fn, extra) => el('button', { id, type: 'button', class: 'btn', onclick: fn, ...(extra || {}) }, text);
     card('pause', [
       el('span', { class: 'lbl' }, racing && !g.duoFree() ? 'Race paused' : 'Paused'), el('h2', { id: 'dlg-title' }, 'Menu'),
       el('p', { class: 'note', id: 'dlg-save' }, g.store.status()),
       (() => { const d = g.dailyInfo(); return el('div', { class: 'daily' + (d.done ? ' done' : ''), id: 'dlg-daily' }, el('span', { class: 'lbl' }, d.done ? 'Daily challenge · done' : `Daily challenge · ${money(d.pay)}`), el('span', { class: 'dtext' }, d.text), el('span', { class: 'dprog' }, d.done ? (d.streak > 1 ? `Done. ${d.streak} days in a row. A new one tomorrow` : 'Done. A new one tomorrow') : d.progress + (d.streak > 0 ? ` · streak ${d.streak}` : ''))); })(),
       el('div', { class: 'actions' },
         el('button', { id: 'dlg-go', type: 'button', class: 'btn primary', onclick: () => g.resume() }, 'Back to driving'),
-        racing && !g.duoFree() && el('button', { id: 'dlg-restart', type: 'button', class: 'btn', onclick: () => g.restartRace() }, 'Restart race'),
-        racing && el('button', { id: 'dlg-quit', type: 'button', class: 'btn', onclick: () => g.quitRace() }, g.duoFree() ? 'Back to one player' : 'Leave race'),
-        el('button', { id: 'dlg-map', type: 'button', class: 'btn', onclick: () => g.map() }, 'Map'),
-        !racing && !g.clashing() && el('button', { id: 'dlg-clash', type: 'button', class: 'btn', onclick: () => g.startClash() }, 'Crate clash (team game)'),
-        g.clashing() && el('button', { id: 'dlg-clash-quit', type: 'button', class: 'btn', onclick: () => g.quitClash() }, 'Leave the crate clash'),
-        !racing && !g.clashing() && el('button', { id: 'dlg-duo', type: 'button', class: 'btn', onclick: () => duelSetup() }, 'Two players'),
-        el('button', { id: 'dlg-controls', type: 'button', class: 'btn', onclick: () => controls() }, 'Controls'),
-        el('button', { id: 'dlg-tips', type: 'button', class: 'btn', 'aria-pressed': String(!!g.tipsOn()), onclick: () => { g.toggleTips(); pause(); focusOn($('dlg-tips')); } }, 'Tips ' + (g.tipsOn() ? 'on' : 'off')),
-        el('button', { id: 'dlg-traffic', type: 'button', class: 'btn', 'aria-pressed': String(!!g.trafficOn()), onclick: () => { g.toggleTraffic(); pause(); focusOn($('dlg-traffic')); } }, 'Traffic ' + (g.trafficOn() ? 'on' : 'off')),
-        el('button', { id: 'dlg-damage', type: 'button', class: 'btn', 'aria-pressed': String(!!s.damage), onclick: () => { g.toggleSetting('damage'); pause(); focusOn($('dlg-damage')); } }, 'Crash damage ' + (s.damage ? 'on' : 'off')),
-        el('button', { id: 'dlg-law', type: 'button', class: 'btn', 'aria-pressed': String(!!s.law), onclick: () => { g.toggleSetting('law'); pause(); focusOn($('dlg-law')); } }, 'Traffic law ' + (s.law ? 'on' : 'off')),
-        el('button', { id: 'dlg-crews', type: 'button', class: 'btn', 'aria-pressed': String(s.crews !== false), onclick: () => { g.toggleSetting('crews'); pause(); focusOn($('dlg-crews')); } }, 'Rival crews ' + (s.crews !== false ? 'on' : 'off')),
-        el('button', { id: 'dlg-extras', type: 'button', class: 'btn', 'aria-pressed': String(!!s.extras), onclick: () => { g.toggleSetting('extras'); pause(); focusOn($('dlg-extras')); } }, 'Interstate extras ' + (s.extras ? 'on' : 'off')),
-        el('button', { id: 'dlg-easyoval', type: 'button', class: 'btn', 'aria-pressed': String(!!s.easyOval), onclick: () => { g.toggleSetting('easyOval'); pause(); focusOn($('dlg-easyoval')); } }, 'Speedway rivals: ' + (s.easyOval ? 'easier' : 'standard')),
-        el('button', { id: 'dlg-photo', type: 'button', class: 'btn', onclick: () => g.photo() }, 'Photo mode'),
-        el('button', { id: 'dlg-goals', type: 'button', class: 'btn', onclick: () => goals() }, `Goals ${opt.goals.done}/${opt.goals.all}`),
-        !racing && !g.clashing() && el('button', { id: 'dlg-school', type: 'button', class: 'btn', onclick: () => school() }, 'Driving tests'),
-        el('button', { id: 'dlg-cruise', type: 'button', class: 'btn' + (g.cruiseOn() ? ' on' : ''), 'aria-pressed': String(g.cruiseOn()), onclick: () => { g.toggleCruise(); pause(); focusOn($('dlg-cruise')); } }, 'Auto throttle ' + (g.cruiseOn() ? (g.metric() ? 'on (130 km/h)' : 'on (80 mph)') : 'off')),
-        el('button', { id: 'dlg-kid', type: 'button', class: 'btn' + (opt.kid ? ' on' : ''), 'aria-pressed': String(!!opt.kid), onclick: () => { g.toggleKid(); pause(); focusOn($('dlg-kid')); } }, 'Kid mode ' + (opt.kid ? 'on' : 'off')),
-        el('button', { id: 'dlg-units', type: 'button', class: 'btn', onclick: () => { g.toggleUnits(); pause(); focusOn($('dlg-units')); } }, 'Speed in ' + (opt.metric ? 'km/h' : 'mph')),
-        opt.touch && el('button', { id: 'dlg-tilt', type: 'button', class: 'btn' + (opt.tilt ? ' on' : ''), 'aria-pressed': String(!!opt.tilt), onclick: () => { g.toggleTilt(); } }, 'Steering: ' + (opt.tilt ? 'tilt' : 'buttons')),
-        opt.canBuzz && el('button', { id: 'dlg-buzz', type: 'button', class: 'btn', 'aria-pressed': String(!!opt.buzz), onclick: () => { g.toggleBuzz(); pause(); focusOn($('dlg-buzz')); } }, 'Vibration ' + (opt.buzz ? 'on' : 'off')),
-        el('button', { id: 'dlg-sound', type: 'button', class: 'btn', onclick: () => { g.toggleMute(); pause(); focusOn($('dlg-sound')); } }, 'Sound ' + (opt.muted ? 'off' : 'on')),
-        el('button', { id: 'dlg-music', type: 'button', class: 'btn', onclick: () => { g.toggleMusic(); pause(); focusOn($('dlg-music')); } }, 'Music ' + (opt.music ? 'on' : 'off')),
-        el('button', { id: 'dlg-weather', type: 'button', class: 'btn', onclick: () => { g.nextWeather(); pause(); focusOn($('dlg-weather')); } }, 'Weather: ' + opt.weather),
-        el('button', { id: 'dlg-time', type: 'button', class: 'btn', onclick: () => { g.nextTime(); pause(); focusOn($('dlg-time')); } }, 'Time: ' + opt.tod),
-        el('button', { id: 'dlg-fps', type: 'button', class: 'btn', onclick: () => { g.toggleFps(); pause(); focusOn($('dlg-fps')); } }, 'Frame rate ' + (opt.fps ? 'shown' : 'hidden')),
-        el('button', { id: 'dlg-cash', type: 'button', class: 'btn', onclick: () => { g.testCash(); pause(); focusOn($('dlg-cash')); } }, 'Add $10,000 test cash'),
-        !g.bonusOpen() && el('button', { id: 'dlg-bonus', type: 'button', class: 'btn', onclick: () => { g.testBonus(); pause(); focusOn($('dlg-cash')); } }, 'Open the speedway and hypercar (test)'),
-        g.fullInfo().can && el('button', { id: 'dlg-full', type: 'button', class: 'btn', 'aria-pressed': String(g.fullInfo().on), onclick: () => { g.toggleFull(); focusOn($('dlg-full')); } }, 'Full screen ' + (g.fullInfo().on ? 'on' : 'off')),
-        g.fullInfo().desk && el('button', { id: 'dlg-exit', type: 'button', class: 'btn', onclick: () => g.quit() }, 'Exit game'),
+        racing && !g.duoFree() && btn('dlg-restart', 'Restart race', () => g.restartRace()),
+        racing && btn('dlg-quit', g.duoFree() ? 'Back to one player' : 'Leave race', () => g.quitRace()),
+        clash && btn('dlg-clash-quit', 'Leave the crate clash', () => g.quitClash()),
+        btn('dlg-map', 'Map', () => g.map()),
+        btn('dlg-goals', `Goals ${opt.goals.done}/${opt.goals.all}`, () => goals())),
+      !racing && !clash && el('span', { class: 'lbl grp' }, 'Play'),
+      !racing && !clash && el('div', { class: 'actions' },
+        btn('dlg-clash', 'Crate clash (team)', () => g.startClash()),
+        btn('dlg-duo', 'Two players', () => duelSetup()),
+        btn('dlg-school', 'Driving tests', () => school())),
+      el('span', { class: 'lbl grp' }, 'Options'),
+      el('div', { class: 'actions' },
+        btn('dlg-settings', 'Settings', () => settings()),
+        btn('dlg-controls', 'Controls', () => controls()),
+        btn('dlg-photo', 'Photo mode', () => g.photo()),
+        btn('dlg-help', 'How to play', () => help()),
+        g.fullInfo().exit && el('button', { id: 'dlg-exit', type: 'button', class: 'btn danger', onclick: () => g.quit() }, 'Exit game')),
+    ], () => g.resume());
+  }
+  // every switch, in groups; a switch redraws this card and keeps the highlight on itself
+  function settings(focus) {
+    const opt = g.options(), s = S();
+    armed = false;
+    const flip = (id, text, fn, on) => el('button', { id, type: 'button', class: 'btn' + (on ? ' on' : ''), 'aria-pressed': on == null ? null : String(!!on), onclick: () => { const r = fn(); if (r && r.then) r.then(() => settings(id)); else settings(id); } }, text);
+    const group = (name, ...kids) => [el('span', { class: 'lbl grp' }, name), el('div', { class: 'actions' }, ...kids)];
+    card('settings', [
+      el('span', { class: 'lbl' }, 'Menu'), el('h2', { id: 'dlg-title' }, 'Settings'),
+      el('div', { class: 'actions' }, el('button', { id: 'dlg-go', type: 'button', class: 'btn primary', onclick: () => g.resume() }, 'Back to driving'), el('button', { id: 'dlg-back', type: 'button', class: 'btn', onclick: () => pause() }, 'Back to the menu')),
+      group('Driving',
+        flip('dlg-cruise', 'Auto throttle ' + (g.cruiseOn() ? (g.metric() ? 'on (130 km/h)' : 'on (80 mph)') : 'off'), () => g.toggleCruise(), g.cruiseOn()),
+        flip('dlg-kid', 'Kid mode ' + (opt.kid ? 'on' : 'off'), () => g.toggleKid(), opt.kid),
+        flip('dlg-damage', 'Crash damage ' + (s.damage ? 'on' : 'off'), () => g.toggleSetting('damage'), s.damage),
+        flip('dlg-units', 'Speed in ' + (opt.metric ? 'km/h' : 'mph'), () => g.toggleUnits()),
+        opt.touch && flip('dlg-tilt', 'Steering: ' + (opt.tilt ? 'tilt' : 'buttons'), () => g.toggleTilt(), opt.tilt),
+        opt.canBuzz && flip('dlg-buzz', 'Vibration ' + (opt.buzz ? 'on' : 'off'), () => g.toggleBuzz(), opt.buzz)),
+      group('World',
+        flip('dlg-traffic', 'Traffic ' + (g.trafficOn() ? 'on' : 'off'), () => g.toggleTraffic(), g.trafficOn()),
+        flip('dlg-law', 'Traffic law ' + (s.law ? 'on' : 'off'), () => g.toggleSetting('law'), s.law),
+        flip('dlg-crews', 'Rival crews ' + (s.crews !== false ? 'on' : 'off'), () => g.toggleSetting('crews'), s.crews !== false),
+        flip('dlg-extras', 'Interstate extras ' + (s.extras ? 'on' : 'off'), () => g.toggleSetting('extras'), s.extras),
+        flip('dlg-easyoval', 'Speedway rivals: ' + (s.easyOval ? 'easier' : 'standard'), () => g.toggleSetting('easyOval'), s.easyOval),
+        flip('dlg-weather', 'Weather: ' + opt.weather, () => g.nextWeather()),
+        flip('dlg-time', 'Time: ' + opt.tod, () => g.nextTime())),
+      group('Sound and screen',
+        flip('dlg-sound', 'Sound ' + (opt.muted ? 'off' : 'on'), () => g.toggleMute(), !opt.muted),
+        flip('dlg-music', 'Music ' + (opt.music ? 'on' : 'off'), () => g.toggleMusic(), opt.music),
+        flip('dlg-tips', 'Tips ' + (g.tipsOn() ? 'on' : 'off'), () => g.toggleTips(), g.tipsOn()),
+        flip('dlg-fps', 'Frame rate ' + (opt.fps ? 'shown' : 'hidden'), () => g.toggleFps(), opt.fps),
+        g.fullInfo().can && el('button', { id: 'dlg-full', type: 'button', class: 'btn', 'aria-pressed': String(g.fullInfo().on), onclick: () => { g.toggleFull(); focusOn($('dlg-full')); } }, 'Full screen ' + (g.fullInfo().on ? 'on' : 'off'))),
+      group('Testing and saves',
+        flip('dlg-cash', 'Add $10,000 test cash', () => g.testCash()),
+        !g.bonusOpen() && el('button', { id: 'dlg-bonus', type: 'button', class: 'btn', onclick: () => { g.testBonus(); settings('dlg-cash'); } }, 'Open the speedway and hypercar (test)'),
         el('button', { id: 'dlg-wipe', type: 'button', class: 'btn danger', onclick: () => { if (!armed) { armed = true; $('dlg-wipe').textContent = 'Press again to erase everything'; } else g.resetProgress(); } }, 'Erase saved progress')),
-      el('p', { class: 'note' }, `Cash ${money(S().cash)}. The test cash button is here so the garage can be tried without grinding; it will go before release.`),
+      el('p', { class: 'note' }, `Cash ${money(S().cash)}. The test buttons are here so the garage can be tried without grinding; they will go before release.`),
+    ], () => pause());
+    if (focus) focusOn($(focus));
+  }
+  // how to play: what used to sit under the menu buttons
+  function help() {
+    card('help', [
+      el('span', { class: 'lbl' }, 'Menu'), el('h2', { id: 'dlg-title' }, 'How to play'),
+      el('div', { class: 'actions' }, el('button', { id: 'dlg-back', type: 'button', class: 'btn primary', onclick: () => pause() }, 'Back to the menu')),
       el('dl', { class: 'keys' },
         el('dt', null, 'Drive'), el('dd', null, `${['gas', 'left', 'brake', 'right'].map((id) => g.keyLabel(id)).join(' ')} to drive, ${g.keyLabel('hand')} is the handbrake. Hold brake at a stop to reverse.`),
-        el('dt', null, 'Kid mode'), el('dd', null, 'The car drives forward by itself at a gentle speed, so only steering is needed. Hold brake to stop. Cargo jobs give more time, patrols are slower to catch you, and races get easy rivals.'),
+        el('dt', null, 'Controller'), el('dd', null, ['gas', 'brake', 'hand', 'nitro', 'reset', 'flip', 'camera', 'action', 'map', 'pause'].map((id) => `${g.padLabel(id)} ${actionName(id).toLowerCase()}`).join(', ') + ', left stick to steer.'),
+        el('dt', null, 'Keys'), el('dd', null, ['action', 'reset', 'flip', 'camera', 'map', 'units', 'mute', 'music', 'time'].map((id) => `${g.keyLabel(id)} ${actionName(id).toLowerCase()}`).join(', ') + '. Change them in Controls.'),
         el('dt', null, 'Lights'), el('dd', null, 'Stop in amber to load cargo and green to deliver. Blue is a garage, violet a race, cyan the next checkpoint.'),
         el('dt', null, 'Crews'), el('dd', null, 'Rival crews haul crates between pickups. Ram the car carrying one to knock it loose, then drive over it and deliver it. In a crate clash, take the other crew\'s crate to your own pickup while your crate is at home; a hard knock makes a carrier drop it.'),
-        el('dt', null, 'Traffic law'), el('dd', null, 'When it is on, patrols chase you for speeding past them (over 70 mph on roads, 45 in towns, 85 on the interstate), for crashes they see and for ramming them. Stop beside one and it is a fine; lose them and they forget.'),
-        el('dt', null, 'Keys'), el('dd', null, ['action', 'reset', 'flip', 'camera', 'map', 'units', 'mute', 'music', 'time'].map((id) => `${g.keyLabel(id)} ${actionName(id).toLowerCase()}`).join(', ') + '. Change them in Controls.'),
-        el('dt', null, 'Controller'), el('dd', null, ['gas', 'brake', 'hand', 'nitro', 'reset', 'flip', 'camera', 'action', 'map', 'pause'].map((id) => `${g.padLabel(id)} ${actionName(id).toLowerCase()}`).join(', ') + ', left stick to steer.')),
-    ], () => g.resume());
+        el('dt', null, 'Traffic law'), el('dd', null, 'When it is on (Settings), patrols chase you for speeding past them (over 70 mph on roads, 45 in towns, 85 on the interstate), for crashes they see and for ramming them. Stop beside one and it is a fine; lose them and they forget.'),
+        el('dt', null, 'Kid mode'), el('dd', null, 'The car drives forward by itself at a gentle speed, so only steering is needed. Hold brake to stop. Cargo jobs give more time, patrols are slower to catch you, and races get easy rivals.')),
+    ], () => pause());
   }
 
   // ---------- goals: this region first, then the others, then the garage ----------
@@ -417,11 +448,12 @@ export function createUI(g) {
   function showCount(text, go) { count.textContent = text; count.classList.toggle('go', !!go); count.classList.remove('show'); void count.offsetWidth; count.classList.add('show'); }
 
   return {
-    offer, cupOffer, results, standings, pause, goals, showCount, duelSetup, duelResults, controls,
+    offer, cupOffer, results, standings, pause, settings, help, goals, showCount, duelSetup, duelResults, controls,
     padChanged() { if (kind === 'controls' && !modal.hidden && !ctlWait) { const f = document.activeElement && document.activeElement.id; controls(); if (f && $(f)) focusOn($(f)); } },
     openGarage(p) { place = p; tab = 'cars'; sel = S().car; $('g-place').textContent = p.name; garage.hidden = false; draw(); body.scrollTop = 0; focusOn($('g-leave')); },
     closeGarage() { garage.hidden = true; clearTimeout(statT); },
     close() { modal.hidden = true; kind = null; onBack = null; },
+    redraw() { if (modal.hidden) return; const f = document.activeElement && document.activeElement.id; if (kind === 'pause') pause(); else if (kind === 'settings') settings(); else return; if (f && $(f)) focusOn($(f)); },
     refresh() { if (!garage.hidden) draw(); const s = $('dlg-save'); if (s && kind === 'pause') s.textContent = g.store.status(); },
     get kind() { return modal.hidden ? (garage.hidden ? null : 'garage') : kind; },
     get shown() { return sel; },

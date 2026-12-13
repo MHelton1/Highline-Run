@@ -18,7 +18,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   check('start', (await state()).tod === 'day', await state());
   const labels = [];
   for (let i = 0; i < 3; i++) {
-    await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(250);
+    await p.evaluate(() => window.__game.pause()); await p.waitForTimeout(250); await tap('#dlg-settings'); await p.waitForTimeout(250);
     await tap('#dlg-time'); await p.waitForTimeout(250);
     labels.push((await state()).label);
     await p.evaluate(() => window.__game.resume()); await p.waitForTimeout(1200);

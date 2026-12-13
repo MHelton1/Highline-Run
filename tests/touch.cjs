@@ -111,7 +111,7 @@ const mode = process.argv[2] || 'port';
   assert.strictEqual(await p.evaluate(() => window.__game.mode), 'roam', 'dialog button works with a finger resting'); n++;
   await up(1);
   // one tap is one click: a toggle flips once
-  await p.tap('#menubtn'); await p.waitForTimeout(200);
+  await p.tap('#menubtn'); await p.waitForTimeout(200); await p.tap('#dlg-settings'); await p.waitForTimeout(300);
   const before = await p.evaluate(() => document.getElementById('dlg-units').textContent);
   await p.tap('#dlg-units'); await p.waitForTimeout(700);
   const after = await p.evaluate(() => document.getElementById('dlg-units').textContent);

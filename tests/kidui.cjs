@@ -25,7 +25,7 @@ const mode = process.argv[2] || 'port', OUT = process.argv[3] || path.join(__dir
   }));
   await p.waitForTimeout(1500); await p.screenshot({ path: `${OUT}/kid-${mode}-drive.png` });
   await p.evaluate(() => window.__game.pause());
-  await p.waitForTimeout(300);
+  await p.waitForTimeout(300); await tap('#dlg-settings'); await p.waitForTimeout(300);
   log('menu', await p.evaluate(() => document.getElementById('dlg-kid').textContent));
   await tap('#dlg-kid'); log('menu-off', await p.evaluate(() => ({ text: document.getElementById('dlg-kid').textContent, kid: window.__game.store.data.kid, gas: document.getElementById('tg').getBoundingClientRect().width > 0 })));
   await tap('#dlg-kid'); await p.screenshot({ path: `${OUT}/kid-${mode}-menu.png` });

@@ -34,7 +34,7 @@ const OUT = process.argv[2] || path.join(__dirname, 'shots'), R = process.env.RE
   check('race', race.mode === 'race' && race.n === 0, race);
   await p.evaluate(() => { const g = window.__game; g.endRace(); g.advance(1); });
   // the menu switch
-  await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(500); await p.click('#dlg-settings'); await p.waitForTimeout(300);
   const before = await p.evaluate(() => document.getElementById('dlg-traffic').textContent);
   await p.click('#dlg-traffic'); await p.waitForTimeout(400);
   const off = await p.evaluate(() => { const g = window.__game; g.resume(); for (let i = 0; i < 10; i++) g.advance(0.5); return { label: document.getElementById('dlg-traffic') ? document.getElementById('dlg-traffic').textContent : null, saved: g.store.data.traffic, n: g.traffic.cars.length }; });
